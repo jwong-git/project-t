@@ -1,4 +1,6 @@
 // Placeholder art, drawn in code: each unit seen from above, facing right, body radius = 1.
+import { drawEffect } from './icons.js';
+
 const TEAM = {
   hero: { ring: '#0fa89c', glow: '#35dccb', body: '#11736d', trim: '#7ff0e4', head: '#f1d9c3', hair: '#2b2320' },
   enemy: { ring: '#d8432a', glow: '#ff7a5c', body: '#96301f', trim: '#ffb39b', head: '#f0a58e', hair: '#3a120c' },
@@ -130,10 +132,8 @@ export function drawBubble(g, kind, x, y, r) {
   if (kind === 'heal') {
     line(g, dark, 0.28, [[-0.4, 0], [0.4, 0]]);
     line(g, dark, 0.28, [[0, -0.4], [0, 0.4]]);
-  } else if (kind === 'buff') {
-    line(g, dark, 0.24, [[-0.36, 0.02], [0, -0.36], [0.36, 0.02]]);
-    line(g, dark, 0.24, [[-0.36, 0.42], [0, 0.04], [0.36, 0.42]]);
-  } else {
+  } else if (kind === 'buff') drawEffect(g, 'buff', 0, -0.03, 1.15, dark);
+  else {
     g.fillStyle = dark;
     g.beginPath();
     g.moveTo(0, -0.52);

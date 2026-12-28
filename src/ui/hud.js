@@ -1,5 +1,5 @@
 // The panels around the battlefield. All text goes in with textContent.
-import { STATS, statIcon } from './icons.js';
+import { EFFECTS, STATS, effectIcon, statIcon } from './icons.js';
 import { drawSprite } from './sprites.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,7 +14,20 @@ function el(tag, className, text) {
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const CARD_STATS = ['ATK', 'MAG', 'SPD', 'DEF', 'RES', 'MOV'];
+
+function svg(tag, attributes) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+}
+
+const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
+
+function ultRing() {
+  const ring = svg('svg', { viewBox: '0 0 56 56', class: 'ring', 'aria-hidden': 'true' });
+  ring.append(...['rail', 'fill'].map((name) => svg('circle', { class: name, cx: 28, cy: 28, r: 25, pathLength: 100 })));
+  return ring;
+}
 
 function portrait(stats, size) {
   const c = el('canvas', 'portrait');
@@ -32,10 +45,15 @@ export class Hud {
     $('confirm').addEventListener('click', handlers.confirm);
     $('cancel').addEventListener('click', handlers.cancel);
     $('help').addEventListener('click', handlers.help);
+    addEventListener('pointerdown', (e) => {
+      if (this.pinned != null && !e.target.closest?.('#cards .hero')) this.closeStats();
+    });
+    addEventListener('resize', () => this.battle && this.closeStats());
   }
 
   setBattle(battle, total) {
     this.battle = battle;
+    this.pinned = this.peeked = null;
     $('battle').textContent = `${battle.index + 1}/${total}`;
     $('battle').title = `Battle ${battle.index + 1} of ${total}`;
     $('battle').setAttribute('aria-label', $('battle').title);
@@ -51,29 +69,107 @@ export class Hud {
   #card(u) {
     const card = el('div', 'hero');
     card.dataset.id = u.id;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-describedby', 'statpop');
+    // The Ultimate gauge is a ring around the portrait, so it does not read as a third HP or MP bar.
+    const gauge = el('div', 'gauge');
+    gauge.append(ultRing(), portrait(u.stats, 34), el('span', 'ultn'));
     const head = el('div', 'head');
-    head.append(portrait(u.stats, 34), el('b', '', u.name), el('span', 'tag'));
-    card.append(head);
-    for (const [key, label] of [['hp', 'HP'], ['mp', 'MP'], ['ult', 'ULT']]) {
+    head.append(el('b', '', u.name), el('span', 'tag'));
+    card.append(gauge, head);
+    for (const [key, label] of [['hp', 'HP'], ['mp', 'MP']]) {
       const row = el('div', `bar ${key}`);
       const track = el('span', 'track');
       track.append(el('i'));
       const name = el('span', 'k', label);
-      if (key !== 'ult') name.prepend(statIcon(label));
+      name.prepend(statIcon(label));
       row.append(name, track, el('span', 'v'));
       card.append(row);
     }
-    const stats = el('ul', 'stats');
-    for (const key of CARD_STATS) {
-      const item = el('li');
-      item.dataset.stat = key;
-      item.title = `${STATS[key].name} (${key})`;
-      item.setAttribute('aria-label', `${STATS[key].name} ${u.stats[key]}`);
-      item.append(statIcon(key), el('span', '', u.stats[key]));
-      stats.append(item);
-    }
-    card.append(stats);
+    // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
+    card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id));
+    card.addEventListener('pointerleave', () => this.#peek(null));
+    card.addEventListener('focus', () => this.#peek(u.id));
+    card.addEventListener('blur', () => this.#peek(null));
+    card.addEventListener('mousedown', (e) => e.preventDefault()); // Enter must keep meaning "use the action"
+    card.addEventListener('click', () => this.#pin(u.id));
+    card.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.#pin(u.id);
+    });
     return card;
+  }
+
+  #ultPercent(id) {
+    return Math.min(100, Math.floor((100 * this.shown[id].ult) / this.battle.rules.ult.max));
+  }
+
+  #peek(id) {
+    this.peeked = id;
+    this.#stats();
+  }
+
+  #pin(id) {
+    this.pinned = this.pinned === id ? null : id;
+    if (this.pinned === null) this.peeked = null;
+    this.#stats();
+  }
+
+  // Returns whether there was a popup to close.
+  closeStats() {
+    const open = this.pinned != null || this.peeked != null;
+    this.pinned = this.peeked = null;
+    this.#stats();
+    return open;
+  }
+
+  // The stats popup: beside the card, or above it when the cards sit under the arena.
+  #stats() {
+    const pop = $('statpop');
+    const id = this.peeked ?? this.pinned ?? null;
+    for (const card of $('cards').children) card.classList.toggle('open', Number(card.dataset.id) === id && id !== null);
+    pop.hidden = id === null;
+    if (id === null) return;
+    const u = this.battle.units[id];
+    const s = this.shown[id];
+    const boost = s.hp > 0 && s.buff > 0 ? this.battle.rules.bubbles.types.buff.statPercent : 0;
+    const rows = Object.entries(STATS).map(([key, { name }]) => {
+      const row = el('li');
+      const now = { HP: s.hp, MP: s.mp }[key];
+      const value = el('span', 'val', now === undefined ? u.stats[key] : `${Math.floor(now)}/${u.stats[key]}`);
+      if (boost && (key === 'ATK' || key === 'MAG')) value.append(el('em', '', ` +${Math.round((u.stats[key] * boost) / 100)}`));
+      row.append(statIcon(key), el('b', '', key), el('span', 'full', name), value);
+      return row;
+    });
+    const ult = this.#ultPercent(id);
+    const gauge = el('li');
+    const ring = ultRing();
+    ring.querySelector('.fill').style.strokeDasharray = `${ult} 100`;
+    gauge.append(ring, el('b', '', 'ULT'), el('span', 'full', 'Ultimate gauge'), el('span', 'val', ult >= 100 ? 'Ready' : `${ult}%`));
+    const list = el('ul');
+    list.append(...rows, gauge);
+    pop.replaceChildren(el('h2', '', u.name), list);
+    if (boost) {
+      const title = el('p');
+      title.append(el('b', '', 'Buffs'), el('span', '', 'turns left'));
+      const item = el('div');
+      item.append(effectIcon('buff'), el('b', '', EFFECTS.buff.name), el('span', 'val', s.buff), el('span', 'full', `+${boost}% ATK and MAG`));
+      const all = el('div', 'all');
+      all.append(item);
+      pop.append(title, all);
+    }
+    const card = $('cards').querySelector(`[data-id="${id}"]`).getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h } = pop;
+    const beside = card.left > w + 16 && card.left > innerWidth / 2 && innerWidth > 900;
+    const x = beside ? card.left - w - 10 : card.left + card.width / 2 - w / 2;
+    const y = beside ? card.top : card.top - h - 10;
+    // Beside the cards, it stays above the action buttons.
+    const bottom = beside ? $('actions').getBoundingClientRect().top : innerHeight;
+    pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x))}px`;
+    pop.style.top = `${Math.max(8, Math.min(bottom - h - 8, y))}px`;
   }
 
   // Keeps the numbers in step with the animation, not with the rules engine.
@@ -105,19 +201,26 @@ export class Hud {
       const s = shown[u.id];
       card.classList.toggle('active', battle.activeId === u.id && !battle.result);
       card.classList.toggle('ko', s.hp <= 0);
-      card.classList.toggle('buffed', s.hp > 0 && s.buff > 0);
-      card.querySelector('.tag').textContent = s.hp <= 0 ? 'KO' : s.buff > 0 ? `+20% (${s.buff})` : '';
-      const full = { hp: u.stats.HP, mp: u.stats.MP, ult: battle.rules.ult.max };
-      for (const key of ['hp', 'mp', 'ult']) {
+      const tag = card.querySelector('.tag');
+      tag.replaceChildren(...(s.hp <= 0 ? ['KO'] : s.buff > 0 ? [effectIcon('buff'), String(s.buff)] : []));
+      tag.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';
+      const full = { hp: u.stats.HP, mp: u.stats.MP };
+      for (const key of ['hp', 'mp']) {
         const row = card.querySelector(`.${key}`);
         row.querySelector('i').style.width = `${(100 * s[key]) / full[key]}%`;
         row.querySelector('.v').textContent = Math.floor(s[key]);
-        row.classList.toggle('full', key === 'ult' && s.ult >= full.ult);
       }
+      const ult = this.#ultPercent(u.id);
+      const gauge = card.querySelector('.gauge');
+      gauge.classList.toggle('ready', ult >= 100);
+      gauge.querySelector('.fill').style.strokeDasharray = `${ult} 100`;
+      gauge.querySelector('.ultn').textContent = ult >= 100 ? 'ULT' : `${ult}%`;
+      gauge.title = ult >= 100 ? 'Ultimate ready' : `Ultimate gauge ${ult}%`;
     }
     const max = battle.rules.cp.max;
     $('cp').replaceChildren(...Array.from({ length: max }, (_, i) => el('i', i < shown.cp ? 'on' : '')));
     $('cpn').textContent = `${shown.cp}/${max}`;
+    this.#stats();
   }
 
   // Now + the next 8 turns. `percent` previews where the active unit would land.
@@ -224,6 +327,7 @@ export class Hud {
   // One panel at a time: start, between battles, victory, defeat, help or error.
   panel(name, details) {
     this.openPanel = name;
+    if (name) this.closeStats();
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
     $('overlay').hidden = !name;
     document.body.classList.toggle('playing', !name || name === 'help');

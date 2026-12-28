@@ -261,6 +261,7 @@ export class View {
       const u = this.units[e.id];
       if (e.type === 'turn') {
         this.activeId = e.id;
+        for (const v of this.units) v.buff = this.battle.units[v.id].buff; // boosts run out between turns
         onEvent(e);
       } else if (e.type === 'move') await this.#playMove(u, e, onEvent);
       else if (e.type === 'cast') {

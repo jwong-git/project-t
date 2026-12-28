@@ -281,6 +281,7 @@ addEventListener('keydown', (e) => {
     if (key === 'escape' || key === 'h') toggleHelp();
     return;
   }
+  if (key === 'escape' && hud.closeStats()) return;
   if (key === 'h') return toggleHelp();
   if (mode !== 'move' && mode !== 'aim') return;
   const onButton = e.target instanceof HTMLButtonElement;

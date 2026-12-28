@@ -1,27 +1,36 @@
-// Original stat icons on a 24 x 24 grid. Solid parts use the text colour; `soft` parts are the same colour, dimmed.
+// Original stat icons on a 24 x 24 grid. Each one is cut in half by the same 1.2 gap:
+// `solid` is the left half in the text colour, `soft` is the right half, dimmed.
 const NS = 'http://www.w3.org/2000/svg';
 
 export const STATS = {
-  HP: { name: 'Health', color: '#35dccb', solid: 'M12 21.2 3.4 12.6A5.6 5.6 0 0 1 3.2 4.9 5.5 5.5 0 0 1 11 5l1 1V21.2Z', soft: 'M13.2 20 20.6 12.6A5.6 5.6 0 0 0 20.8 4.9 5.5 5.5 0 0 0 13.2 4.8Z' },
-  MP: { name: 'Mana', color: '#6db0ff', solid: 'M12 1.8C8 7 5 10.8 5 14.8A7 7 0 0 0 12 22a7 7 0 0 0 7-7.2C19 10.8 16 7 12 1.8ZM8.2 14.2c.3 2.7 1.9 4.3 4.5 4.7-3.9 1-6.5-1.5-4.5-4.7Z', soft: '' },
-  ATK: { name: 'Attack', color: '#ff9b63', solid: 'M21.8 2.2 21 7.6 10.8 17.8 6.2 13.2 16.4 3Z', soft: 'M3.9 11.9 5.5 10.3 13.7 18.5 12.1 20.1 9.4 17.4 5.3 21.5A1.98 1.98 0 0 1 2.5 18.7L6.6 14.6Z' },
-  MAG: { name: 'Magic', color: '#c39bff', solid: 'M10.5 4 12.7 11.3 20 13.5 12.7 15.7 10.5 23 8.3 15.7 1 13.5 8.3 11.3Z', soft: 'M18.5 1 19.5 4.5 23 5.5 19.5 6.5 18.5 10 17.5 6.5 14 5.5 17.5 4.5Z' },
+  HP: { name: 'Health', color: '#35dccb', solid: 'M11.4 5.4C10.2 3.6 8.5 2.8 6.7 2.8C3.6 2.8 1.4 5.1 1.4 8.2C1.4 13.6 7 17.4 11.4 21.4Z', soft: 'M12.6 5.4C13.8 3.6 15.5 2.8 17.3 2.8C20.4 2.8 22.6 5.1 22.6 8.2C22.6 13.6 17 17.4 12.6 21.4Z' },
+  MP: { name: 'Mana', color: '#6db0ff', solid: 'M11.4 1.6C7.6 6.4 4.4 10.6 4.4 14.8C4.4 18.8 7.4 22 11.4 22.4Z', soft: 'M12.6 1.6C16.4 6.4 19.6 10.6 19.6 14.8C19.6 18.8 16.6 22 12.6 22.4Z' },
+  ATK: { name: 'Attack', color: '#ff9b63', solid: 'M11.4 23.4L9.6 23.4L9.6 18L3.2 18L3.2 14.6L8 14.6L8 5.4L11.4 1.32Z', soft: 'M12.6 1.32L16 5.4L16 14.6L20.8 14.6L20.8 18L14.4 18L14.4 23.4L12.6 23.4Z' },
+  MAG: { name: 'Magic', color: '#c39bff', solid: 'M11.4 .8C10.6 7.8 7.8 10.7 .8 12C7.8 13.3 10.6 16.2 11.4 23.2Z', soft: 'M12.6 .8C13.4 7.8 16.2 10.7 23.2 12C16.2 13.3 13.4 16.2 12.6 23.2Z' },
   DEF: { name: 'Defence', color: '#f2c14e', solid: 'M11.4 1.8V22.2C6 19.8 3 16 3 11V4.6C6 4.5 9 3.6 11.4 1.8Z', soft: 'M12.6 1.8V22.2C18 19.8 21 16 21 11V4.6C18 4.5 15 3.6 12.6 1.8Z' },
-  RES: { name: 'Resistance', color: '#f58fc0', solid: 'M12 6.5 16.2 12 12 17.5 7.8 12Z', soft: 'M10.8 1.6V4.4A7.7 7.7 0 0 0 4.4 10.8H1.6A10.5 10.5 0 0 1 10.8 1.6ZM13.2 1.6A10.5 10.5 0 0 1 22.4 10.8H19.6A7.7 7.7 0 0 0 13.2 4.4ZM22.4 13.2A10.5 10.5 0 0 1 13.2 22.4V19.6A7.7 7.7 0 0 0 19.6 13.2ZM10.8 22.4A10.5 10.5 0 0 1 1.6 13.2H4.4A7.7 7.7 0 0 0 10.8 19.6Z' },
-  SPD: { name: 'Speed', color: '#ffe36e', solid: 'M14.5 1.5 5 13.5H10.8L8.8 22.5 19 9.8H13Z', soft: '' },
-  MOV: { name: 'Movement', color: '#b9d3cf', solid: 'M8 2H15.5V11.5C16.5 13.3 21.5 13.6 21.5 17.5H6.5C6.5 13 8 10 8 2Z', soft: 'M6.5 19H21.5V21.8H6.5ZM1.5 5H6V7H1.5ZM2.8 9.2H5.8V11.2H2.8Z' },
+  RES: { name: 'Resistance', color: '#f58fc0', solid: 'M11.4 1.8A10.22 10.22 0 0 0 11.4 22.2V19.17C11.1 14.69 9.31 12.83 4.83 12C9.31 11.17 11.1 9.31 11.4 4.83Z', soft: 'M12.6 1.8A10.22 10.22 0 0 1 12.6 22.2V19.17C12.9 14.69 14.69 12.83 19.17 12C14.69 11.17 12.9 9.31 12.6 4.83Z' },
+  SPD: { name: 'Speed', color: '#ffe36e', solid: 'M11.4 7.61L2.5 16.6L2.5 11.2L11.4 2.21ZM11.4 16L5.4 22L5.4 16.7L11.4 10.61Z', soft: 'M12.6 2.21L21.5 11.2L21.5 16.6L12.6 7.61ZM12.6 10.61L18.6 16.7L18.6 22L12.6 16Z' },
+  MOV: { name: 'Movement', color: '#b9d3cf', solid: 'M11.4 17.51L2.6 22L11.4 2.71Z', soft: 'M12.6 2.71L21.4 22L12.6 17.51Z' },
+};
+
+// Effects on a unit. The badge itself points up, so a buff is known by its shape and not only its colour.
+export const EFFECTS = {
+  buff: { name: 'Damage boost', color: '#f2b632', solid: 'M11.4 .9L1.8 7.4L1.8 23L11.4 23ZM11.4 21.67L10.28 21.67L10.28 18.32L6.32 18.32L6.32 16.21L9.29 16.21L9.29 10.51L11.4 7.98ZM5.6 8.63C5.92 10.52 6.68 11.28 8.57 11.6C6.68 11.92 5.92 12.68 5.6 14.57C5.28 12.68 4.52 11.92 2.63 11.6C4.52 11.28 5.28 10.52 5.6 8.63Z', soft: 'M12.6 .9L22.2 7.4L22.2 23L12.6 23ZM12.6 21.67L13.72 21.67L13.72 18.32L17.68 18.32L17.68 16.21L14.71 16.21L14.71 10.51L12.6 7.98ZM18.4 8.63C18.72 10.52 19.48 11.28 21.37 11.6C19.48 11.92 18.72 12.68 18.4 14.57C18.08 12.68 17.32 11.92 15.43 11.6C17.32 11.28 18.08 10.52 18.4 8.63Z' },
 };
 
 const parts = ({ solid, soft }) => [[solid, 1], [soft, 0.55]].filter(([d]) => d);
 
 // An <svg> element for one stat, for example statIcon('ATK').
-export function statIcon(key) {
+export const statIcon = (key) => iconElement(STATS[key]);
+export const effectIcon = (key) => iconElement(EFFECTS[key]);
+
+function iconElement(icon) {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('class', 'stat');
   svg.setAttribute('aria-hidden', 'true');
-  svg.style.color = STATS[key].color;
-  for (const [d, opacity] of parts(STATS[key])) {
+  svg.style.color = icon.color;
+  for (const [d, opacity] of parts(icon)) {
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', d);
     path.setAttribute('fill', 'currentColor');
@@ -33,5 +42,22 @@ export function statIcon(key) {
 }
 
 // The same icon as the text of an .svg file.
-export const statSvg = (key) =>
-  `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="${STATS[key].color}" fill-rule="evenodd"><title>${STATS[key].name}</title>${parts(STATS[key]).map(([d, o]) => `<path d="${d}"${o < 1 ? ` opacity="${o}"` : ''}/>`).join('')}</svg>\n`;
+export const statSvg = (key) => iconText(STATS[key]);
+export const effectSvg = (key) => iconText(EFFECTS[key]);
+const iconText = (icon) =>
+  `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="${icon.color}" fill-rule="evenodd"><title>${icon.name}</title>${parts(icon).map(([d, o]) => `<path d="${d}"${o < 1 ? ` opacity="${o}"` : ''}/>`).join('')}</svg>\n`;
+
+// The same icon on a canvas, centred on x, y. Set `color` where the usual one would not stand out.
+const paths = new Map();
+export function drawEffect(g, key, x, y, size, color = EFFECTS[key].color) {
+  if (!paths.has(key)) paths.set(key, parts(EFFECTS[key]).map(([d, o]) => [new Path2D(d), o]));
+  g.save();
+  g.translate(x - size / 2, y - size / 2);
+  g.scale(size / 24, size / 24);
+  g.fillStyle = color;
+  for (const [path, opacity] of paths.get(key)) {
+    g.globalAlpha *= opacity;
+    g.fill(path, 'evenodd');
+  }
+  g.restore();
+}

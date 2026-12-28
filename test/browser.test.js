@@ -275,3 +275,62 @@ test('an enemy behind an obstacle cannot be hit, and the turn can go on', async 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('hero stats: hover peeks, a click keeps them open, Escape closes them before it cancels an action', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const card = page.locator('#cards .hero').nth(1);
+  const shown = () => page.evaluate(() => (document.querySelector('#statpop').hidden ? null : document.querySelector('#statpop h2').textContent));
+  await card.hover();
+  assert.equal(await shown(), 'Tank');
+  await page.mouse.move(500, 300);
+  assert.equal(await shown(), null);
+  await card.click();
+  await page.mouse.move(500, 300);
+  assert.equal(await shown(), 'Tank', 'a click keeps it open');
+  await page.keyboard.press('1');
+  await page.keyboard.press('Escape');
+  assert.equal(await shown(), null);
+  assert.equal(await modeOf(page), 'aim');
+  await page.keyboard.press('Escape');
+  assert.equal(await modeOf(page), 'move');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a damage boost glows in the arena and shows its icon on the card and in the stats, until it runs out', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const { id, spot } = await page.evaluate(() => {
+    const { battle, view } = projectT;
+    battle.units.forEach((u) => u.side === 'hero' && (u.hp = u.stats.HP = 1e6)); // nobody falls during the test
+    const u = battle.active;
+    const bubble = { id: 900, kind: 'buff', x: u.x + 1, y: u.y, until: 1e9 };
+    battle.bubbles.push(bubble);
+    view.bubbles.push({ ...bubble, grow: 1 });
+    return { id: u.id, spot: { x: u.x + 1.2, y: u.y } };
+  });
+  const shown = () => page.evaluate((n) => ({
+    left: projectT.battle.units[n].buff,
+    arena: projectT.view.units[n].buff,
+    card: Number(document.querySelector(`#cards [data-id="${n}"] .tag`).textContent),
+  }), id);
+  await clickAt(page, spot);
+  await ready(page);
+  assert.deepEqual(await shown(), { left: 2, arena: 2, card: 2 });
+  await page.locator(`#cards .hero[data-id="${id}"]`).hover();
+  assert.match(await page.textContent('#statpop .all'), /Damage boost2\+20% ATK and MAG/);
+  for (let i = 0; i < 40 && (await shown()).left > 0; i++) {
+    await page.keyboard.press('5');
+    await ready(page);
+    const now = await shown();
+    assert.deepEqual(now, { left: now.left, arena: now.left, card: now.left });
+  }
+  assert.equal((await shown()).left, 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
