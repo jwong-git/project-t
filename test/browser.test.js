@@ -334,3 +334,122 @@ test('a damage boost glows in the arena and shows its icon on the card and in th
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+for (const press of ['click', 'tap']) {
+  test(`a ${press} on the open stats popup never reaches the arena behind it`, async () => {
+    const { page, errors } = await openPage(gameUrl, { hasTouch: press === 'tap' });
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    await ready(page);
+    await page.locator('#cards .hero').nth(1)[press]();
+    const box = await page.locator('#statpop').boundingBox();
+    const spot = { x: box.x + 100, y: box.y + 150 };
+    // The active hero stands behind the popup, next to an enemy, so any click there would move or attack.
+    await page.evaluate((s) => {
+      const { battle, view } = projectT;
+      const at = view.toWorld(s.x + 60, s.y);
+      Object.assign(battle.active, at);
+      Object.assign(battle.units.find((u) => u.side === 'enemy'), { x: at.x, y: at.y + 1.3 });
+    }, spot);
+    await page.keyboard.press('1');
+    await page.keyboard.press('q');
+    await page.keyboard.press('q');
+    const state = () => page.evaluate(() => {
+      const { battle, mode } = projectT;
+      return JSON.stringify([mode, battle.activeId, battle.units.map((u) => [u.x, u.y, u.hp])]);
+    });
+    const press2 = async () => {
+      if (press === 'tap') for (let i = 0; i < 2; i++) await page.touchscreen.tap(spot.x, spot.y);
+      else await page.mouse.click(spot.x, spot.y);
+      await page.waitForTimeout(100);
+    };
+    const aiming = await state();
+    assert.match(aiming, /^\["aim"/);
+    await press2();
+    assert.equal(await state(), aiming, 'no attack');
+    assert.equal(await page.locator('#statpop').isVisible(), true, 'it stays open');
+    await page.click('#cancel');
+    await page.locator('#cards .hero').nth(1)[press]();
+    const moving = await state();
+    await press2();
+    assert.equal(await state(), moving, 'no move');
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('Enter uses the chosen action even when a hero card has the keyboard focus', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  await page.evaluate(() => {
+    const u = projectT.battle.active;
+    Object.assign(projectT.battle.units.find((v) => v.side === 'enemy'), { x: u.x + 1.3, y: u.y });
+  });
+  await page.locator('#cards .hero').first().focus();
+  await page.keyboard.press('1');
+  assert.equal(await modeOf(page), 'aim');
+  await page.keyboard.press('Enter');
+  assert.notEqual(await modeOf(page), 'aim');
+  await ready(page);
+  await page.locator('#cards .hero').first().focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#cards .hero').first().evaluate((card) => card.blur());
+  assert.equal(await page.locator('#statpop').isVisible(), true, 'without an action, Enter keeps the stats open');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the arena keeps its size and place while aiming, and is not squeezed in a small window', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await page.evaluate(() => {
+    const party = projectT.createParty();
+    party.cp = 5;
+    party.heroes.forEach((h) => (h.ult = 100));
+    projectT.startBattle(0, party);
+  });
+  await ready(page);
+  const stage = () => page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    const { top, height } = document.querySelector('.stage').getBoundingClientRect();
+    return { top, height };
+  });
+  for (const [width, height] of [[390, 780], [720, 800], [800, 600], [1000, 600], [1100, 580], [1280, 760], [1601, 900]]) {
+    await page.setViewportSize({ width, height });
+    const before = await stage();
+    if (width === 800) assert.ok(before.height > 205, `${before.height}px at 800 x 600`);
+    for (const key of ['1', '2', '3', '4']) {
+      await page.keyboard.press(key);
+      assert.equal(await modeOf(page), 'aim');
+      assert.deepEqual(await stage(), before, `${width} x ${height}, action ${key}`);
+      await page.keyboard.press('q');
+      assert.deepEqual(await stage(), before, `${width} x ${height}, action ${key}, other aim`);
+      await page.keyboard.press('Escape');
+    }
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the "Battle won" text says that the Ultimate gauge carries over', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  await page.evaluate(() => {
+    const { battle } = projectT;
+    const foes = battle.units.filter((u) => u.side === 'enemy');
+    foes.forEach((u, i) => (u.hp = i ? 0 : 1));
+    Object.assign(foes[0], { x: battle.active.x + 1.3, y: battle.active.y });
+  });
+  await page.keyboard.press('1');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => projectT.mode === 'panel');
+  assert.equal(await visiblePanel(page), 'between');
+  assert.match(await page.locator('[data-panel="between"] .details').textContent(), /MP, CP and the Ultimate gauge carry over/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

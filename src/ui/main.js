@@ -5,7 +5,7 @@ import { Battle, createParty, restParty } from '../engine/battle.js';
 import { sightOutline } from '../engine/geometry.js';
 import { createRng } from '../engine/rng.js';
 import { aimAt } from '../engine/shapes.js';
-import { Hud } from './hud.js';
+import { AIM_HINTS, Hud } from './hud.js';
 import { View } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -101,7 +101,7 @@ function finish() {
   else if (battle.index + 1 === data.battles.length) hud.panel('victory', 'You cleared all three battles.');
   else {
     const boss = battle.index + 2 === data.battles.length;
-    hud.panel('between', `Everyone heals ${data.rules.betweenBattles.healPercent}% HP, and fallen heroes return. MP and CP carry over. ${boss ? 'The boss is next.' : ''}`);
+    hud.panel('between', `Everyone heals ${data.rules.betweenBattles.healPercent}% HP, and fallen heroes return. ${data.rules.ult.carriesOver ? 'MP, CP and the Ultimate gauge' : 'MP and CP'} carry over. ${boss ? 'The boss is next.' : ''}`);
   }
 }
 
@@ -187,10 +187,10 @@ function updateAim() {
   aiming.targets = targets;
   view.aim = { ...aimPicture(unit, ability, aim), preview };
   const how = !targets.length
-    ? foes.length ? 'No enemy inside. Aim at one.'
-      : battle.inCover(unit, ability).length ? 'Behind cover. Move for a clear line, or Wait.' : 'No enemy in range. Cancel to move, or Wait.'
-    : lock && foes.length > 1 ? 'Click to use. Tab: next target.' : 'Click to use.';
-  hud.hint(`${hud.describe(ability)} ${how}`, { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 });
+    ? foes.length ? 'empty'
+      : battle.inCover(unit, ability).length ? 'cover' : 'range'
+    : lock && foes.length > 1 ? 'cycle' : 'use';
+  hud.hint(`${hud.describe(ability)} ${AIM_HINTS[how].text}`, { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 });
 }
 
 function confirmAim() {

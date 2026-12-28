@@ -2,6 +2,17 @@
 import { EFFECTS, STATS, effectIcon, statIcon } from './icons.js';
 import { drawSprite } from './sprites.js';
 
+const LOCK_LABELS = { free: 'Free aim (Q)', lock: 'Lock on (Q)' };
+
+// What to do next while aiming. `foes`: someone can be locked on. `usable`: the action would hit someone.
+export const AIM_HINTS = {
+  use: { text: 'Click to use.', foes: true, usable: true },
+  cycle: { text: 'Click to use. Tab: next target.', foes: true, usable: true },
+  empty: { text: 'No enemy inside. Aim at one.', foes: true },
+  cover: { text: 'Behind cover. Move for a clear line, or Wait.' },
+  range: { text: 'No enemy in range. Cancel to move, or Wait.' },
+};
+
 const $ = (id) => document.getElementById(id);
 const KIND = { attack: 'Attack', magic: 'Magic', skill: 'Skill', ult: 'Ultimate' };
 const SHAPE = { single: 'Single target', circle: 'Circle', line: 'Line', fan: 'Fan' };
@@ -46,9 +57,14 @@ export class Hud {
     $('cancel').addEventListener('click', handlers.cancel);
     $('help').addEventListener('click', handlers.help);
     addEventListener('pointerdown', (e) => {
-      if (this.pinned != null && !e.target.closest?.('#cards .hero')) this.closeStats();
+      if (this.pinned != null && !e.target.closest?.('#cards .hero, #statpop')) this.closeStats();
     });
-    addEventListener('resize', () => this.battle && this.closeStats());
+    addEventListener('resize', () => {
+      if (!this.battle) return;
+      this.closeStats();
+      this.#reserveHint();
+    });
+    document.fonts?.addEventListener('loadingdone', () => this.battle && this.#reserveHint());
   }
 
   setBattle(battle, total) {
@@ -64,6 +80,32 @@ export class Hud {
     this.shown = battle.units.map((u) => ({ hp: u.hp, mp: u.mp, ult: u.ult, buff: u.buff }));
     this.shown.cp = battle.cp;
     this.refresh();
+    this.#reserveHint();
+  }
+
+  // Keeps room for the tallest aiming hint at this window width, so the arena never moves while aiming.
+  #reserveHint() {
+    const bar = document.querySelector('.hintbar');
+    const trial = el('div', 'trial');
+    trial.style.width = `${bar.clientWidth}px`;
+    for (const u of this.battle.units.filter((v) => v.side === 'hero')) {
+      for (const a of u.abilities) {
+        for (const { text, foes, usable } of Object.values(AIM_HINTS)) {
+          const copy = bar.cloneNode(true);
+          copy.style.minHeight = '0';
+          copy.querySelector('#hint').textContent = `${this.describe(a)} ${text}`;
+          copy.querySelector('#aimbar').hidden = false;
+          copy.querySelector('#lock').hidden = !foes;
+          copy.querySelector('#lock').textContent = LOCK_LABELS.free;
+          copy.querySelector('#confirm').hidden = !usable;
+          trial.append(copy);
+        }
+      }
+    }
+    document.body.append(trial);
+    const tallest = Math.max(...[...trial.children].map((c) => c.getBoundingClientRect().height));
+    trial.remove();
+    bar.style.minHeight = `${Math.max(52, Math.ceil(tallest))}px`;
   }
 
   #card(u) {
@@ -88,7 +130,7 @@ export class Hud {
       card.append(row);
     }
     // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
-    card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id));
+    card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id, true));
     card.addEventListener('pointerleave', () => this.#peek(null));
     card.addEventListener('focus', () => this.#peek(u.id));
     card.addEventListener('blur', () => this.#peek(null));
@@ -96,6 +138,7 @@ export class Hud {
     card.addEventListener('click', () => this.#pin(u.id));
     card.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.key === 'Enter' && this.aiming) return; // Enter uses the chosen action
       e.preventDefault();
       e.stopPropagation();
       this.#pin(u.id);
@@ -107,8 +150,9 @@ export class Hud {
     return Math.min(100, Math.floor((100 * this.shown[id].ult) / this.battle.rules.ult.max));
   }
 
-  #peek(id) {
+  #peek(id, hover = false) {
     this.peeked = id;
+    this.hover = hover;
     this.#stats();
   }
 
@@ -132,6 +176,8 @@ export class Hud {
     const id = this.peeked ?? this.pinned ?? null;
     for (const card of $('cards').children) card.classList.toggle('open', Number(card.dataset.id) === id && id !== null);
     pop.hidden = id === null;
+    // A hover peek lets the mouse through, so it cannot flicker over its own card. Otherwise it stops clicks.
+    pop.classList.toggle('peek', this.hover && this.peeked !== null);
     if (id === null) return;
     const u = this.battle.units[id];
     const s = this.shown[id];
@@ -316,11 +362,12 @@ export class Hud {
   }
 
   hint(text, aiming = null) {
+    this.aiming = Boolean(aiming);
     $('hint').textContent = text;
     $('aimbar').hidden = !aiming;
     if (!aiming) return;
     $('lock').hidden = !aiming.canLock;
-    $('lock').textContent = aiming.lock ? 'Free aim (Q)' : 'Lock on (Q)';
+    $('lock').textContent = aiming.lock ? LOCK_LABELS.free : LOCK_LABELS.lock;
     $('confirm').hidden = !aiming.canConfirm;
   }
 
