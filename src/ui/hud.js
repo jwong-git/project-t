@@ -62,6 +62,7 @@ export class Hud {
     addEventListener('pointerdown', (e) => {
       if (this.pinned != null && !e.target.closest?.('#cards .hero, #statpop')) this.closeStats();
     });
+    addEventListener('pointermove', (e) => (this.mouse = { x: e.clientX, y: e.clientY }));
     addEventListener('resize', () => {
       if (!this.battle) return;
       this.closeStats();
@@ -348,7 +349,7 @@ export class Hud {
       b.classList.toggle('on', selected === a.id);
       b.setAttribute('aria-pressed', String(selected === a.id));
       b.addEventListener('click', () => this.handlers.choose(a.id));
-      b.addEventListener('pointerenter', () => !b.disabled && this.queue(a.delay));
+      this.#previewOnHover(b, a.delay);
       return b;
     });
     const percent = enabled ? battle.waitPercent() : 60;
@@ -356,9 +357,18 @@ export class Hud {
     wait.disabled = !enabled;
     wait.classList.add('wait');
     wait.addEventListener('click', this.handlers.wait);
-    wait.addEventListener('pointerenter', () => !wait.disabled && this.queue(percent));
-    for (const b of [...buttons, wait]) b.addEventListener('pointerleave', () => !b.disabled && this.handlers.previewDefault());
+    this.#previewOnHover(wait, percent);
     $('actions').replaceChildren(...buttons, wait);
+  }
+
+  // Pointing at a button previews its next turn. The buttons are rebuilt on every choice, and a new one can
+  // appear under a mouse that has not moved. That must not hide the chosen action.
+  #previewOnHover(b, percent) {
+    b.addEventListener('pointerenter', (e) => {
+      const moved = e.clientX !== this.mouse?.x || e.clientY !== this.mouse?.y;
+      if (moved && !b.disabled) this.queue(percent);
+    });
+    b.addEventListener('pointerleave', () => !b.disabled && this.handlers.previewDefault());
   }
 
   #button(key, title, name, note) {

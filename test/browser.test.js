@@ -555,3 +555,44 @@ test('an enemy behind cover gets the grey marker, and clicking it never hits som
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('the pointer shows the action chosen by key, even with the mouse resting on another button', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await page.evaluate(() => {
+    const party = projectT.createParty();
+    party.cp = 5;
+    party.heroes.forEach((h) => (h.ult = 100));
+    projectT.startBattle(0, party);
+  });
+  await ready(page);
+  const pointer = async () => {
+    await page.waitForTimeout(150); // the browser reports a new button under a still mouse a moment later
+    return page.evaluate(() => Number(document.querySelector('#queue .mine span').textContent));
+  };
+  const ticks = (key) => page.evaluate((k) => {
+    const { battle } = projectT;
+    return Math.round(battle.delayFor(battle.active, k === 5 ? battle.waitPercent() : battle.active.abilities[k - 1].delay));
+  }, key);
+  const buttons = page.locator('#actions button');
+  for (const rest of [5, 1, 4]) {
+    await page.mouse.move(640, 300);
+    await buttons.nth(rest - 1).hover();
+    assert.equal(await pointer(), await ticks(rest), `pointing at ${rest} previews it`);
+    for (const key of [1, 2, 3, 4]) {
+      await page.keyboard.press(String(key));
+      assert.equal(await modeOf(page), 'aim');
+      assert.equal(await pointer(), await ticks(key), `mouse on ${rest}, chose ${key}`);
+      await page.keyboard.press('Escape');
+      assert.equal(await pointer(), await ticks(5), `mouse on ${rest}, cancelled ${key}`);
+    }
+  }
+  await page.keyboard.press('4');
+  await buttons.nth(0).hover();
+  assert.equal(await pointer(), await ticks(1), 'moving onto another button still previews it');
+  await page.mouse.move(640, 300);
+  assert.equal(await pointer(), await ticks(4), 'moving away shows the chosen action again');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
