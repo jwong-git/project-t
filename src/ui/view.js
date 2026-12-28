@@ -170,6 +170,10 @@ export class View {
     if (!reach?.cells.length) return;
     // Each square between four neighbouring cells gets the part that is inside the area.
     const inside = new Map(reach.cells.map((c) => [c.i, Math.min(CELL, reach.budget - c.cost) + 0.02]));
+    // Lone cells in a tight gap would only show as specks.
+    for (const { i } of reach.cells) {
+      if (![i - 1, i + 1, i - reach.cols, i + reach.cols].some((n) => inside.has(n))) inside.delete(i);
+    }
     const { bounds } = this.battle.world;
     const area = new Path2D();
     const edge = new Path2D();

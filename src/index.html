@@ -6,11 +6,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>/*STYLE*/</style></head>
 <body>
-<header>
-  <b>Project T</b><span id="battle"></span>
-  <span class="cp"><span>Combat Points</span><span id="cp" aria-hidden="true"></span><span id="cpn"></span></span>
-  <button type="button" id="help">Controls<span> (H)</span></button>
-</header>
 <ol id="queue" aria-label="Turn order"></ol>
 <main>
   <div class="stage"><canvas id="field" aria-label="Battlefield"></canvas></div>
@@ -18,7 +13,12 @@
     <div id="aimbar" hidden><button type="button" id="confirm">Use (Enter)</button><button type="button" id="lock"></button><button type="button" id="cancel">Cancel (Esc)</button></div>
   </div>
 </main>
-<footer><section id="cards" aria-label="Heroes"></section><section id="actions" aria-label="Actions"></section></footer>
+<aside id="party">
+  <section class="cp" aria-label="Combat Points"><b>Combat Points</b><span id="cpn"></span><span id="cp" aria-hidden="true"></span></section>
+  <section id="cards" aria-label="Heroes"></section>
+</aside>
+<div id="bubbles"><button type="button" id="help" aria-label="Controls (H)" title="Controls (H)">?</button><span id="battle" role="img"></span></div>
+<section id="actions" aria-label="Actions"></section>
 
 <div id="overlay">
   <section class="panel" data-panel="start" hidden>

@@ -217,7 +217,7 @@ test('free aim: a single-target attack needs a click on the enemy, not on empty 
 });
 
 test('the hint line never covers the arena', async () => {
-  const sizes = [[1100, 580], [1000, 600], [901, 600], [1280, 620], [1280, 760], [1920, 1080], [720, 800], [390, 780]];
+  const sizes = [[1100, 580], [1000, 600], [901, 600], [1280, 620], [1280, 760], [1366, 700], [1501, 800], [1601, 900], [1920, 1080], [720, 800], [390, 780]];
   await Promise.all(sizes.map(async ([width, height]) => {
     const { page, errors } = await openPage(gameUrl, { viewport: { width, height } });
     await page.evaluate(() => (projectT.view.speed = 20));

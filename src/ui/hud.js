@@ -1,4 +1,5 @@
 // The panels around the battlefield. All text goes in with textContent.
+import { STATS, statIcon } from './icons.js';
 import { drawSprite } from './sprites.js';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,9 @@ function el(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const CARD_STATS = ['ATK', 'MAG', 'SPD', 'DEF', 'RES', 'MOV'];
 
 function portrait(stats, size) {
   const c = el('canvas', 'portrait');
@@ -32,7 +36,12 @@ export class Hud {
 
   setBattle(battle, total) {
     this.battle = battle;
-    $('battle').textContent = `Battle ${battle.index + 1} of ${total}`;
+    $('battle').textContent = `${battle.index + 1}/${total}`;
+    $('battle').title = `Battle ${battle.index + 1} of ${total}`;
+    $('battle').setAttribute('aria-label', $('battle').title);
+    this.turnsTaken = battle.units.map(() => 0);
+    this.rows = new Map();
+    $('queue').replaceChildren();
     $('cards').replaceChildren(...battle.units.filter((u) => u.side === 'hero').map((u) => this.#card(u)));
     this.shown = battle.units.map((u) => ({ hp: u.hp, mp: u.mp, ult: u.ult, buff: u.buff }));
     this.shown.cp = battle.cp;
@@ -49,16 +58,31 @@ export class Hud {
       const row = el('div', `bar ${key}`);
       const track = el('span', 'track');
       track.append(el('i'));
-      row.append(el('span', 'k', label), track, el('span', 'v'));
+      const name = el('span', 'k', label);
+      if (key !== 'ult') name.prepend(statIcon(label));
+      row.append(name, track, el('span', 'v'));
       card.append(row);
     }
+    const stats = el('ul', 'stats');
+    for (const key of CARD_STATS) {
+      const item = el('li');
+      item.dataset.stat = key;
+      item.title = `${STATS[key].name} (${key})`;
+      item.setAttribute('aria-label', `${STATS[key].name} ${u.stats[key]}`);
+      item.append(statIcon(key), el('span', '', u.stats[key]));
+      stats.append(item);
+    }
+    card.append(stats);
     return card;
   }
 
   // Keeps the numbers in step with the animation, not with the rules engine.
   apply(e) {
     const s = this.shown;
-    if (e.type === 'turn') s[e.id].mp = e.mp;
+    if (e.type === 'turn') {
+      s[e.id].mp = e.mp;
+      this.turnsTaken[e.id]++;
+    }
     if (e.type === 'cast') {
       s[e.id].mp = e.mp;
       s[e.id].ult = e.ult;
@@ -81,6 +105,7 @@ export class Hud {
       const s = shown[u.id];
       card.classList.toggle('active', battle.activeId === u.id && !battle.result);
       card.classList.toggle('ko', s.hp <= 0);
+      card.classList.toggle('buffed', s.hp > 0 && s.buff > 0);
       card.querySelector('.tag').textContent = s.hp <= 0 ? 'KO' : s.buff > 0 ? `+20% (${s.buff})` : '';
       const full = { hp: u.stats.HP, mp: u.stats.MP, ult: battle.rules.ult.max };
       for (const key of ['hp', 'mp', 'ult']) {
@@ -96,26 +121,56 @@ export class Hud {
   }
 
   // Now + the next 8 turns. `percent` previews where the active unit would land.
+  // Shape tells the sides apart. Only the active unit's own next turn is moved out of line.
   queue(percent = 100) {
     const { battle } = this;
-    const row = (u, label, cls) => {
-      const item = el('li', `${u.side} ${cls}`);
-      if (!this.portraits.has(u.key)) this.portraits.set(u.key, portrait(u.stats, 30).toDataURL());
-      const img = el('img');
-      img.src = this.portraits.get(u.key);
-      img.alt = '';
-      item.append(img, el('b', '', u.name), el('span', '', label));
-      return item;
+    const list = $('queue');
+    const before = new Map([...this.rows].map(([key, item]) => [key, item.getBoundingClientRect()]));
+    const seen = {};
+    const rows = new Map();
+    // A row belongs to one turn of one unit, so it can glide when that turn changes place.
+    const add = (u, label, cls) => {
+      seen[u.id] = (seen[u.id] ?? (u.id === battle.activeId ? -1 : 0)) + 1;
+      const key = `${u.id}:${this.turnsTaken[u.id] + seen[u.id]}`;
+      const item = this.rows.get(key) || this.#queueRow(u);
+      item.className = `${u.side} ${cls}`;
+      item.querySelector('span').textContent = label;
+      rows.set(key, item);
     };
+    add(battle.active, 'Now', 'now');
     let marked = false;
-    const rows = battle.forecast(percent).map((t) => {
+    for (const t of battle.forecast(percent)) {
       const mine = t.id === battle.activeId && !marked;
       if (mine) marked = true;
-      return row(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : '');
-    });
+      add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : '');
+    }
     // A slow action can land beyond the list; show it at the end.
-    if (!marked && battle.active.hp > 0) rows.push(row(battle.active, `+${Math.round(battle.delayFor(battle.active, percent))}`, 'mine'));
-    $('queue').replaceChildren(row(battle.active, 'Now', 'now'), ...rows);
+    if (!marked && battle.active.hp > 0) add(battle.active, `+${Math.round(battle.delayFor(battle.active, percent))}`, 'mine');
+    list.replaceChildren(...rows.values());
+    this.rows = rows;
+    if (calm.matches) return;
+    for (const item of rows.values()) item.getAnimations().forEach((a) => a.cancel());
+    for (const [key, item] of rows) {
+      const from = before.get(key);
+      const to = item.getBoundingClientRect();
+      const dx = from ? from.left - to.left : 0;
+      const dy = from ? from.top - to.top : 0;
+      if (from && Math.abs(dx) + Math.abs(dy) < 1) continue;
+      item.animate(
+        from ? [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }],
+        { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      );
+    }
+  }
+
+  #queueRow(u) {
+    if (!this.portraits.has(u.key)) this.portraits.set(u.key, portrait(u.stats, 30).toDataURL());
+    const item = el('li');
+    const img = el('img');
+    img.src = this.portraits.get(u.key);
+    img.alt = u.side === 'hero' ? 'Ally' : 'Enemy';
+    item.append(img, el('b', '', u.name), el('span'));
+    return item;
   }
 
   actions(selected) {
