@@ -1,0 +1,28 @@
+# Runs only for Beta (beta branch) and Release (main branch) pushes.
+name: Test
+on:
+  push:
+    branches: [beta, main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build the game page
+        run: node tools/build.mjs ${{ github.ref_name == 'main' && 'release' || 'beta' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: project-t-${{ github.ref_name }}
+          path: dist/*-${{ github.ref_name == 'main' && 'release' || 'beta' }}.html

@@ -1,0 +1,32 @@
+{
+  "melee_attack": { "name": "Slash",       "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.4, "power": 100, "delay": 100 },
+  "melee_magic":  { "name": "Arc wave",    "kind": "magic",  "stat": "MAG", "shape": "line",   "length": 5, "width": 1.2, "power": 180, "mp": 10, "delay": 110 },
+  "melee_skill":  { "name": "Cleave",      "kind": "skill",  "stat": "ATK", "shape": "fan",    "radius": 2.6, "angle": 90, "power": 160, "cp": 2, "delay": 120 },
+  "melee_ult":    { "name": "Whirlwind",   "kind": "ult",    "stat": "ATK", "shape": "circle", "range": 2, "radius": 2.8, "power": 300, "delay": 160 },
+
+  "tank_attack":  { "name": "Bash",        "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.4, "power": 100, "delay": 100 },
+  "tank_magic":   { "name": "Shockwave",   "kind": "magic",  "stat": "MAG", "shape": "circle", "range": 3, "radius": 1.8, "power": 190, "mp": 10, "delay": 110 },
+  "tank_skill":   { "name": "Shield rush", "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 4.5, "width": 1.6, "power": 190, "cp": 2, "delay": 120 },
+  "tank_ult":     { "name": "Quake",       "kind": "ult",    "stat": "ATK", "shape": "circle", "range": 2, "radius": 3.4, "power": 320, "delay": 160 },
+
+  "mid_attack":   { "name": "Thrust",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 3.5, "power": 100, "delay": 100 },
+  "mid_magic":    { "name": "Pulse",       "kind": "magic",  "stat": "MAG", "shape": "fan",    "radius": 4.2, "angle": 60, "power": 160, "mp": 14, "delay": 115 },
+  "mid_skill":    { "name": "Skewer",      "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 6.5, "width": 1.2, "power": 185, "cp": 2, "delay": 120 },
+  "mid_ult":      { "name": "Tempest",     "kind": "ult",    "stat": "MAG", "shape": "fan",    "radius": 6, "angle": 90, "power": 320, "delay": 160 },
+
+  "long_attack":  { "name": "Shot",        "kind": "attack", "stat": "ATK", "shape": "single", "range": 7, "power": 100, "delay": 100 },
+  "long_magic":   { "name": "Star fall",   "kind": "magic",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 1.8, "power": 160, "mp": 16, "delay": 120 },
+  "long_skill":   { "name": "Snipe",       "kind": "skill",  "stat": "ATK", "shape": "single", "range": 10, "power": 280, "cp": 3, "delay": 130 },
+  "long_ult":     { "name": "Rail shot",   "kind": "ult",    "stat": "ATK", "shape": "line",   "length": 13, "width": 1.6, "power": 340, "delay": 160 },
+
+  "grunt_attack":   { "name": "Claw",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.4, "power": 100, "delay": 100 },
+  "grunt_skill":    { "name": "Lunge",     "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 3, "width": 1, "power": 110, "delay": 130 },
+  "brute_attack":   { "name": "Smash",     "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.5, "power": 110, "delay": 100 },
+  "brute_skill":    { "name": "Slam",      "kind": "skill",  "stat": "ATK", "shape": "circle", "range": 1.6, "radius": 1.8, "power": 110, "delay": 140 },
+  "shooter_attack": { "name": "Fire",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 6, "power": 90, "delay": 100 },
+  "shooter_skill":  { "name": "Scatter",   "kind": "skill",  "stat": "ATK", "shape": "fan",    "radius": 4.5, "angle": 60, "power": 90, "delay": 130 },
+  "boss_attack":    { "name": "Crush",     "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.8, "power": 80, "delay": 100 },
+  "boss_sweep":     { "name": "Sweep",     "kind": "skill",  "stat": "ATK", "shape": "fan",    "radius": 4, "angle": 90, "power": 62, "delay": 130 },
+  "boss_blast":     { "name": "Blast",     "kind": "skill",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 2.2, "power": 72, "delay": 140 },
+  "boss_beam":      { "name": "Beam",      "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 9, "width": 1.5, "power": 76, "delay": 160 }
+}

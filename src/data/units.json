@@ -1,0 +1,10 @@
+{
+  "melee":   { "name": "Melee",      "side": "hero",  "icon": "sword",  "radius": 0.45, "baseDelay": 100, "HP": 520, "MP": 40, "ATK": 120, "MAG": 60,  "DEF": 80,  "RES": 60,  "SPD": 105, "MOV": 5,   "abilities": ["melee_attack", "melee_magic", "melee_skill", "melee_ult"] },
+  "tank":    { "name": "Tank",       "side": "hero",  "icon": "shield", "radius": 0.45, "baseDelay": 100, "HP": 720, "MP": 30, "ATK": 90,  "MAG": 50,  "DEF": 130, "RES": 90,  "SPD": 80,  "MOV": 4,   "abilities": ["tank_attack", "tank_magic", "tank_skill", "tank_ult"] },
+  "mid":     { "name": "Mid range",  "side": "hero",  "icon": "spear",  "radius": 0.45, "baseDelay": 100, "HP": 480, "MP": 60, "ATK": 105, "MAG": 90,  "DEF": 80,  "RES": 80,  "SPD": 100, "MOV": 5,   "abilities": ["mid_attack", "mid_magic", "mid_skill", "mid_ult"] },
+  "long":    { "name": "Long range", "side": "hero",  "icon": "bow",    "radius": 0.45, "baseDelay": 100, "HP": 400, "MP": 70, "ATK": 100, "MAG": 100, "DEF": 60,  "RES": 80,  "SPD": 115, "MOV": 4.5, "abilities": ["long_attack", "long_magic", "long_skill", "long_ult"] },
+  "grunt":   { "name": "Grunt",      "side": "enemy", "icon": "claw",   "radius": 0.45, "baseDelay": 100, "HP": 300, "MP": 0,  "ATK": 80,  "MAG": 40,  "DEF": 60,  "RES": 50,  "SPD": 95,  "MOV": 4,   "abilities": ["grunt_attack", "grunt_skill"] },
+  "brute":   { "name": "Brute",      "side": "enemy", "icon": "hammer", "radius": 0.6,  "baseDelay": 110, "HP": 600, "MP": 0,  "ATK": 110, "MAG": 40,  "DEF": 110, "RES": 60,  "SPD": 75,  "MOV": 3.5, "abilities": ["brute_attack", "brute_skill"] },
+  "shooter": { "name": "Shooter",    "side": "enemy", "icon": "gun",    "radius": 0.45, "baseDelay": 100, "HP": 250, "MP": 0,  "ATK": 90,  "MAG": 70,  "DEF": 50,  "RES": 70,  "SPD": 110, "MOV": 4,   "abilities": ["shooter_attack", "shooter_skill"] },
+  "boss":    { "name": "Boss",       "side": "enemy", "icon": "crown",  "radius": 0.95, "baseDelay": 110,  "HP": 3000, "MP": 0, "ATK": 140, "MAG": 110, "DEF": 120, "RES": 100, "SPD": 90,  "MOV": 4,   "abilities": ["boss_attack", "boss_sweep", "boss_blast", "boss_beam"] }
+}

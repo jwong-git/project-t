@@ -1,0 +1,23 @@
+{
+  "party": ["melee", "tank", "mid", "long"],
+  "delay": { "wait": 60, "moveWait": 80, "speedMin": 0.6, "speedMax": 1.4 },
+  "roundTicks": 100,
+  "queueLength": 8,
+  "mpPerTurn": 5,
+  "cp": { "start": 0, "max": 5, "perOffensiveAction": 1 },
+  "ult": { "max": 100, "perHitDealt": 8, "perHpPercentLost": 0.5, "carriesOver": true },
+  "damage": { "randomMin": 0.95, "randomMax": 1.05, "minimum": 1 },
+  "betweenBattles": { "healPercent": 30 },
+  "bubbles": {
+    "max": 3,
+    "spawnEveryRounds": 3,
+    "lifeRounds": 3,
+    "dropChance": 0.2,
+    "radius": 0.4,
+    "types": {
+      "heal": { "name": "Heal", "hpPercent": 25 },
+      "buff": { "name": "Buff", "statPercent": 20, "ownTurns": 2 },
+      "mp": { "name": "MP", "mp": 20 }
+    }
+  }
+}

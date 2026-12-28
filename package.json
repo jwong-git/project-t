@@ -1,0 +1,21 @@
+{
+  "name": "project-t",
+  "version": "0.0.4",
+  "private": true,
+  "description": "Project T, Cycle 1: boss-rush battle demo for the browser",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs beta",
+    "build:dev": "node tools/build.mjs dev",
+    "build:release": "node tools/build.mjs release",
+    "test": "node --test",
+    "sim": "node tools/sim.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.56.0"
+  }
+}

@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { data } from '../src/data/index.js';
+import { planTurn, runPlan } from '../src/engine/ai.js';
+import { Battle, baseDamage, createParty, restParty, speedFactor } from '../src/engine/battle.js';
+import { createWorld, dist, pointFree } from '../src/engine/geometry.js';
+import { reachField } from '../src/engine/pathing.js';
+import { createRng } from '../src/engine/rng.js';
+import { aimAt, touches } from '../src/engine/shapes.js';
+
+const { rules } = data;
+const near = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a - b) <= tolerance, `${a} is not close to ${b}`);
+const newBattle = (index = 0, seed = 1) => new Battle(structuredClone(data), index, createParty(data), createRng(seed));
+
+// Gives the turn to one unit, without waiting for the queue.
+function giveTurn(battle, key) {
+  const unit = battle.units.find((u) => u.key === key);
+  for (const u of battle.units) u.counter = 50;
+  unit.counter = 0;
+  battle.nextTurn();
+  assert.equal(battle.active, unit);
+  return unit;
+}
+const kindOf = (unit, kind) => unit.abilities.find((a) => a.kind === kind);
+const place = (unit, x, y) => Object.assign(unit, { x, y });
+
+test('data: heroes cover every action, all four shapes, and the delay rules', () => {
+  const used = rules.party.flatMap((key) => data.units[key].abilities.map((id) => data.abilities[id]));
+  for (const key of rules.party) {
+    const kinds = data.units[key].abilities.map((id) => data.abilities[id].kind);
+    assert.deepEqual(kinds, ['attack', 'magic', 'skill', 'ult']);
+  }
+  assert.deepEqual([...new Set(used.map((a) => a.shape))].sort(), ['circle', 'fan', 'line', 'single']);
+  for (const a of Object.values(data.abilities)) {
+    if (a.kind === 'attack') assert.equal(a.delay, 100);
+    if (a.kind === 'ult') assert.equal(a.delay, 160);
+    if (a.kind === 'magic') assert.ok(a.mp > 0);
+    if (a.kind === 'skill' && a.cp !== undefined) assert.ok(a.cp >= 1 && a.cp <= 5);
+    if (a.shape === 'fan') assert.ok(a.angle >= 60 && a.angle <= 90);
+  }
+});
+
+test('data: every unit starts on free ground', () => {
+  for (const [index] of data.battles.entries()) {
+    const b = newBattle(index);
+    for (const u of b.units) assert.ok(pointFree(b.world, b.blockersFor(u), u.x, u.y, u.r), `${b.def.name}: ${u.name}`);
+  }
+});
+
+test('damage: formula B', () => {
+  near(baseDamage(100, 100, 100), 50);
+  near(baseDamage(100, 300, 300), 150);
+  near(baseDamage(200, 120, 60), 160);
+});
+
+test('delay: speed factor and its limits', () => {
+  near(speedFactor(100, 100, rules), 1);
+  near(speedFactor(120, 100, rules), 0.8);
+  near(speedFactor(70, 100, rules), 1.3);
+  near(speedFactor(200, 100, rules), 0.6);
+  near(speedFactor(10, 100, rules), 1.4);
+});
+
+test('delay: the average covers everyone and stays fixed when a unit falls', () => {
+  const b = newBattle();
+  const average = b.units.reduce((s, u) => s + u.stats.SPD, 0) / b.units.length;
+  near(b.averageSpeed, average);
+  b.units.at(-1).hp = 0;
+  b.nextTurn();
+  near(b.averageSpeed, average);
+});
+
+test('delay: wait 60%, move and wait 80%, and the forecast matches what happens', () => {
+  const b = newBattle();
+  b.nextTurn();
+  assert.equal(b.waitPercent(), 60);
+  const forecast = b.forecast(60, 1)[0];
+  b.wait();
+  near(b.active.counter, b.delayFor(b.active, 60));
+  b.nextTurn();
+  assert.equal(b.activeId, forecast.id);
+  const u = giveTurn(b, 'melee');
+  b.move(b.reach().pathTo({ x: u.x + 1, y: u.y }));
+  assert.equal(b.waitPercent(), 80);
+  assert.equal(b.forecast().length, 8);
+});
+
+test('movement: path length counts against MOV, over several steps', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'melee');
+  b.move(b.reach().pathTo({ x: u.x + 2, y: u.y }));
+  near(u.moveLeft, 3);
+  const reach = b.reach();
+  for (const cell of reach.cells) assert.ok(cell.cost <= 3 + 1e-6);
+  b.move(reach.pathTo({ x: u.x, y: u.y + 1 }));
+  near(u.moveLeft, 2);
+  const before = { x: u.x, y: u.y };
+  assert.deepEqual(b.move({ points: [before, { x: u.x, y: u.y + 2.5 }] }), []);
+  near(u.y, before.y);
+});
+
+test('movement: goes around obstacles, and the detour costs more', () => {
+  const world = createWorld({ polygon: [[0, 0], [10, 0], [10, 10], [0, 10]], obstacles: [{ type: 'box', x: 4.5, y: 2, w: 1, h: 6 }] });
+  const start = { x: 3, y: 5 };
+  const goal = { x: 7, y: 5 };
+  const path = reachField(world, [], start, 0.45, 50).pathTo(goal);
+  near(dist(path.points.at(-1), goal), 0);
+  // The exact shortest way, keeping 0.45 m clear of both box corners, is about 8.64 m.
+  assert.ok(path.length > 8.6 && path.length < 9, `length ${path.length}`);
+  const short = reachField(world, [], start, 0.45, 5).pathTo(goal);
+  assert.ok(short.length <= 5 && short.points.at(-1).x < 4.5);
+});
+
+test('movement: a boxed-in unit cannot move but can still end its turn (AT4)', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'tank');
+  place(u, 0.46, 0.46);
+  const others = b.units.filter((x) => x !== u);
+  place(others[0], 1.38, 0.46);
+  place(others[1], 0.46, 1.38);
+  place(others[2], 1.2, 1.2);
+  for (const cell of b.reach().cells) assert.ok(cell.cost < 0.4);
+  assert.ok(b.wait().length);
+  b.nextTurn();
+  assert.notEqual(b.active, u);
+});
+
+test('MP: +5 at the start of each own turn, up to the maximum', () => {
+  const b = newBattle();
+  const u = b.units[0];
+  u.mp = 10;
+  giveTurn(b, 'melee');
+  assert.equal(u.mp, 15);
+  u.mp = u.stats.MP - 2;
+  giveTurn(b, 'melee');
+  assert.equal(u.mp, u.stats.MP);
+});
+
+test('CP and gauge: costs, gains and limits', () => {
+  const b = newBattle();
+  const foe = b.units.find((u) => u.side === 'enemy');
+  foe.hp = 99999;
+  let u = giveTurn(b, 'melee');
+  place(foe, u.x + 1.2, u.y);
+  for (const e of b.alive('enemy').filter((e) => e !== foe)) place(e, 18, 1 + e.id);
+  assert.equal(b.act(kindOf(u, 'skill').id, foe), null, 'skill needs CP');
+  assert.equal(b.act(kindOf(u, 'ult').id, foe), null, 'ultimate needs a full gauge');
+  assert.ok(b.act(kindOf(u, 'attack').id, foe));
+  assert.equal(b.cp, 1);
+  assert.equal(u.ult, 8);
+  u = giveTurn(b, 'melee');
+  const mp = u.mp;
+  assert.ok(b.act(kindOf(u, 'magic').id, foe));
+  assert.equal(b.cp, 2);
+  assert.equal(u.mp, mp - kindOf(u, 'magic').mp);
+  u = giveTurn(b, 'melee');
+  assert.ok(b.act(kindOf(u, 'skill').id, foe));
+  assert.equal(b.cp, 0, 'a skill costs CP and gives none back');
+  b.cp = 5;
+  u = giveTurn(b, 'melee');
+  u.ult = 100;
+  assert.ok(b.act(kindOf(u, 'ult').id, foe));
+  assert.equal(b.cp, 5, 'CP stays at its maximum');
+  assert.equal(u.ult, 8, 'emptied, then +8 for the one hit');
+  near(u.counter, b.delayFor(u, 160));
+});
+
+test('gauge: being hit adds half of the HP percentage lost', () => {
+  const b = newBattle();
+  const hero = b.units[0];
+  const u = giveTurn(b, 'grunt');
+  place(u, hero.x + 1.2, hero.y);
+  const hit = b.act('grunt_attack', hero).find((e) => e.type === 'hit');
+  near(hero.ult, (hit.damage / hero.stats.HP) * 50);
+  assert.equal(b.cp, 0, 'enemies give no CP');
+});
+
+test('an attack on empty ground is refused, costs nothing, and the turn goes on (AT4)', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'long');
+  const before = { mp: u.mp, cp: b.cp };
+  assert.equal(b.act('long_magic', { x: 1, y: 1 }), null);
+  assert.deepEqual({ mp: u.mp, cp: b.cp }, before);
+  u.mp = 0;
+  assert.equal(b.blockedReason(u, kindOf(u, 'magic')), 'Needs 16 MP');
+  assert.ok(b.wait().length);
+});
+
+test('shapes: what each one touches', () => {
+  const me = { x: 0, y: 0, r: 0.45 };
+  const at = (x, y) => ({ x, y, r: 0.45 });
+  const single = { shape: 'single', range: 2 };
+  assert.ok(touches(single, me, {}, at(2.8, 0)));
+  assert.ok(!touches(single, me, {}, at(3, 0)));
+  const circle = { shape: 'circle', range: 4, radius: 1 };
+  const aim = aimAt(circle, me, { x: 10, y: 0 });
+  near(aim.x, 4);
+  assert.ok(touches(circle, me, aim, at(5.4, 0)));
+  assert.ok(!touches(circle, me, aim, at(5.5, 0)));
+  const line = { shape: 'line', length: 5, width: 1 };
+  const right = aimAt(line, me, { x: 1, y: 0 });
+  assert.ok(touches(line, me, right, at(5.4, 0.9)));
+  assert.ok(!touches(line, me, right, at(3, 1)));
+  assert.ok(!touches(line, me, right, at(-1, 0)));
+  const fan = { shape: 'fan', radius: 3, angle: 90 };
+  const face = aimAt(fan, me, { x: 1, y: 0 });
+  assert.ok(touches(fan, me, face, at(2, 2)));
+  assert.ok(!touches(fan, me, face, at(0, 2)));
+  assert.ok(!touches(fan, me, face, at(3.5, 0)));
+});
+
+test('area attacks hit every enemy inside and no ally', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'long');
+  const [a, c, d] = b.alive('enemy');
+  place(a, 6, 6);
+  place(c, 7, 6);
+  place(d, 18, 1);
+  place(b.units[0], 6.5, 7);
+  const hits = b.act('long_magic', { x: 6.5, y: 6 }).filter((e) => e.type === 'hit').map((e) => e.id);
+  assert.deepEqual(hits.sort(), [a.id, c.id].sort());
+  assert.equal(b.units[0].hp, b.units[0].stats.HP);
+  assert.equal(u.ult, 16);
+});
+
+test('bubbles: heal, MP and buff work when walked over; enemies cannot take them', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'melee');
+  u.hp = 100;
+  u.mp = 5;
+  b.bubbles = [
+    { id: 1, kind: 'heal', x: u.x + 1, y: u.y, until: 999 },
+    { id: 2, kind: 'mp', x: u.x + 2, y: u.y, until: 999 },
+    { id: 3, kind: 'buff', x: u.x + 3, y: u.y, until: 999 },
+  ];
+  const [move] = b.move(b.reach().pathTo({ x: u.x + 3, y: u.y }));
+  assert.equal(move.pickups.length, 3);
+  assert.equal(u.hp, 100 + 130);
+  assert.equal(u.mp, 25);
+  assert.equal(b.bubbles.length, 0);
+  const foe = b.alive('enemy')[0];
+  near(b.expectedDamage(u, kindOf(u, 'attack'), foe), baseDamage(100, 144, 60));
+  b.wait();
+  assert.equal(u.buff, 1);
+  giveTurn(b, 'melee');
+  b.wait();
+  assert.equal(u.buff, 0);
+  const g = giveTurn(b, 'grunt');
+  b.bubbles = [{ id: 4, kind: 'heal', x: g.x - 1, y: g.y, until: 9999 }];
+  b.move(b.reach().pathTo({ x: g.x - 2, y: g.y }));
+  assert.equal(b.bubbles.length, 1);
+});
+
+test('bubbles: one every 3 rounds, gone after 3 rounds, never more than 3', () => {
+  const b = newBattle(0, 5);
+  let most = 0;
+  for (let i = 0; i < 200; i++) {
+    b.nextTurn();
+    most = Math.max(most, b.bubbles.length);
+    for (const bubble of b.bubbles) assert.ok(bubble.until > b.time && bubble.until <= b.time + 300);
+    b.wait();
+  }
+  assert.ok(most >= 1 && most <= 3);
+  assert.equal(b.nextBubbleId - 1, Math.floor(b.time / 300));
+});
+
+test('between battles: 30% HP back, no MP, fallen heroes return, CP carries over', () => {
+  const party = createParty(data);
+  party.cp = 3;
+  Object.assign(party.heroes[0], { hp: 0, mp: 7 });
+  party.heroes[1].hp = 700;
+  const next = restParty(party, data);
+  assert.equal(next.heroes[0].hp, 156);
+  assert.equal(next.heroes[0].mp, 7);
+  assert.equal(next.heroes[1].hp, 720);
+  assert.equal(next.cp, 3);
+});
+
+test('win and lose are detected', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'melee');
+  const [foe, ...rest] = b.alive('enemy');
+  rest.forEach((e) => (e.hp = 0));
+  foe.hp = 1;
+  place(foe, u.x + 1.2, u.y);
+  assert.equal(b.act('melee_attack', foe).at(-1).result, 'win');
+  const c = newBattle();
+  const g = giveTurn(c, 'grunt');
+  const [hero, ...others] = c.alive('hero');
+  others.forEach((h) => (h.hp = 0));
+  hero.hp = 1;
+  place(hero, g.x - 1.2, g.y);
+  assert.equal(c.act('grunt_attack', hero).at(-1).result, 'lose');
+});
+
+test('whole battles keep every rule limit, and a seed replays the same battle', () => {
+  const run = (index) => {
+    const b = newBattle(index, 42);
+    while (!b.result && b.turns < 300) {
+      b.nextTurn();
+      runPlan(b, planTurn(b));
+      assert.ok(b.cp >= 0 && b.cp <= 5 && b.bubbles.length <= 3);
+      for (const u of b.alive()) {
+        assert.ok(u.hp <= u.stats.HP && u.mp >= 0 && u.mp <= u.stats.MP && u.ult <= 100);
+        assert.ok(pointFree(b.world, b.blockersFor(u), u.x, u.y, u.r), `${u.name} stands inside something`);
+      }
+    }
+    return [b.result, b.turns, b.units.map((u) => u.hp)];
+  };
+  for (const index of data.battles.keys()) {
+    const first = run(index);
+    assert.ok(first[0]);
+    assert.deepEqual(run(index), first);
+  }
+});
