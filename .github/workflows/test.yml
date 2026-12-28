@@ -22,7 +22,3 @@ jobs:
       - run: npm test
       - name: Build the game page
         run: node tools/build.mjs ${{ github.ref_name == 'main' && 'release' || 'beta' }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: project-t-${{ github.ref_name }}
-          path: dist/*-${{ github.ref_name == 'main' && 'release' || 'beta' }}.html

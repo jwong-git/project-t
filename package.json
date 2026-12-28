@@ -11,7 +11,7 @@
     "build": "node tools/build.mjs beta",
     "build:dev": "node tools/build.mjs dev",
     "build:release": "node tools/build.mjs release",
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "sim": "node tools/sim.mjs"
   },
   "devDependencies": {
