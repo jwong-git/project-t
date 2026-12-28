@@ -167,6 +167,7 @@ function choose(id) {
   view.path = touchPoint = null;
   const foes = battle.lockable(battle.active, ability);
   aiming = { ability, foes, lock: foes.length > 0, index: 0 };
+  looking = false;
   hud.actions(id);
   hud.queue(ability.delay);
   updateAim();
@@ -216,6 +217,8 @@ function confirmAim() {
 function toggleLock() {
   if (mode !== 'aim' || !aiming.foes.length) return;
   aiming.lock = !aiming.lock;
+  touchPoint = null;
+  looking = false;
   updateAim();
 }
 
@@ -223,6 +226,8 @@ function nextTarget(step) {
   if (!aiming.foes.length) return;
   aiming.index = aiming.lock ? (aiming.index + step + aiming.foes.length) % aiming.foes.length : 0;
   aiming.lock = true;
+  touchPoint = null;
+  looking = false;
   updateAim();
 }
 
@@ -238,22 +243,35 @@ function toggleHelp() {
 
 // ---- Mouse, touch, keyboard ----
 
-const over = (p) => (f) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r + 0.25;
-const foeAt = (p) => aiming.foes.findIndex(over(p));
-const enemyAt = (p) => battle.alive('enemy').find(over(p));
+const HOVER_SLACK = 0.25; // metres around a body that still count as pressing it
+
+// The enemy at this spot, the closest one if two are near. A finger gets more room, as far as no hero can stand anyway.
+function enemyAt(p, slack = HOVER_SLACK) {
+  const gap = (u) => Math.hypot(u.x - p.x, u.y - p.y) - u.r;
+  return battle.alive('enemy').filter((u) => gap(u) <= slack).sort((a, b) => gap(a) - gap(b))[0];
+}
 
 let touch = false; // whether the last press came from a finger
+let touchFoe; // the enemy under the last tap, if any
+let looking = true; // whether the panel follows the mouse; after Tab or a new action it shows the target instead
+
+// Whether using the action now would go for this enemy. Pressing any other enemy must never attack.
+const isTarget = (foe) => (aiming.lock ? aiming.foes[aiming.index] === foe : aiming.targets.includes(foe));
+const whyNot = (foe) => (mode !== 'aim' || aiming.foes.includes(foe) ? '' : aiming.blocked.includes(foe) ? 'Blocked' : 'Out of range');
+
+function refuse(foe) {
+  hud.hint(`${whyNot(foe) || 'Not in this aim'}: ${foe.name}. Pick another target, or cancel to move.`, aiming.shownAs);
+}
 
 // The enemy under the pointer, or else the one the attack is locked on.
 function showFoe() {
-  const at = touch ? touchPoint : pointer;
   const choosing = mode === 'move' || mode === 'aim';
-  const under = choosing && at && enemyAt(at);
+  const under = choosing && (touch ? touchPoint && touchFoe : looking && pointer && enemyAt(pointer));
   const foe = under || (mode === 'aim' && aiming.lock && aiming.foes[aiming.index]);
+  if (!foe) return hud.foe(null);
+  const box = (u) => ({ ...view.toClient(u), r: (u.r + HOVER_SLACK) * view.scale });
   // While aiming, only the name and HP show unless the mouse asks for more, so other targets stay visible.
-  const brief = mode === 'aim' && (touch || !under);
-  if (foe) hud.foe(foe, { ...view.toClient(foe), r: (foe.r + 0.25) * view.scale }, brief);
-  else hud.foe(null);
+  hud.foe(foe, box(foe), { brief: mode === 'aim' && (touch || !under), note: whyNot(foe), avoid: box(battle.active) });
 }
 
 function updatePointer() {
@@ -263,7 +281,7 @@ function updatePointer() {
     view.path = path && path.length > 0.05 ? { ...path, r: battle.active.r } : null;
   } else if (mode === 'aim') {
     if (aiming.lock) {
-      const i = foeAt(pointer);
+      const i = aiming.foes.indexOf(enemyAt(pointer));
       if (i < 0 || i === aiming.index) return;
       aiming.index = i;
     }
@@ -276,6 +294,7 @@ field.addEventListener('pointerdown', (e) => (touch = e.pointerType === 'touch')
 field.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') return;
   touch = false;
+  looking = true;
   pointer = view.toWorld(e.clientX, e.clientY);
   updatePointer();
   showFoe();
@@ -287,32 +306,59 @@ field.addEventListener('pointerleave', (e) => {
   showFoe();
 });
 field.addEventListener('click', (e) => {
-  const point = view.toWorld(e.clientX, e.clientY);
   if (mode !== 'move' && mode !== 'aim') return;
+  const point = view.toWorld(e.clientX, e.clientY);
   pointer = point;
-  if (touch && mode === 'move' && enemyAt(point)) {
-    // Only a look at the enemy: no walking path, however often it is tapped.
-    touchPoint = point;
-    view.path = null;
-    moveHint();
-    showFoe();
-    return;
-  }
-  const again = touchPoint && (mode === 'aim' || view.path) && Math.hypot(point.x - touchPoint.x, point.y - touchPoint.y) < 1.2;
-  if (touch && !again) {
-    touchPoint = point;
+  looking = true;
+  if (touch) return tap(point);
+  if (mode === 'move') {
     updatePointer();
-    showFoe();
-    if (mode === 'move' && view.path) hud.hint(`Tap the spot again to move ${view.path.length.toFixed(1)} m.`);
+    if (view.path) doMove(view.path);
     return;
   }
-  if (!touch) updatePointer();
-  if (mode === 'aim') {
-    // Locked on to someone else: a click on a blocked enemy must not hit that other one.
-    if (aiming.lock && aiming.blocked.some(over(point))) hud.hint('Blocked by an obstacle. Pick another target, or cancel to move.', aiming.shownAs);
-    else confirmAim();
-  } else if (view.path) doMove(view.path);
+  const foe = enemyAt(point);
+  const ready = !foe || !aiming.lock || isTarget(foe); // locked on to another enemy: this press only switches
+  updatePointer();
+  showFoe();
+  if (foe && !isTarget(foe)) refuse(foe);
+  else if (ready) confirmAim();
 });
+
+// Fingers cannot hover: the first tap shows what would happen, a second tap on the same thing does it.
+function tap(point) {
+  const near = touchPoint && Math.hypot(point.x - touchPoint.x, point.y - touchPoint.y) < 1.2;
+  let foe = enemyAt(point, battle.active.r);
+  if (mode === 'move') {
+    const again = near && !foe && view.path;
+    if (again) return doMove(view.path);
+    touchPoint = point;
+    touchFoe = foe;
+    if (foe) {
+      // Only a look at the enemy: no walking path, however often it is tapped.
+      view.path = null;
+      moveHint();
+    } else {
+      updatePointer();
+      if (view.path) hud.hint(`Tap the spot again to move ${view.path.length.toFixed(1)} m.`);
+    }
+    return showFoe();
+  }
+  // A second tap that just misses the enemy still means that enemy.
+  if (near) foe ??= touchFoe;
+  const again = near && foe === touchFoe;
+  if (!again) {
+    touchPoint = point;
+    touchFoe = foe;
+    if (aiming.foes.includes(foe)) {
+      if (aiming.lock) aiming.index = aiming.foes.indexOf(foe);
+      else pointer = { x: foe.x, y: foe.y }; // a finger is not precise: aim at the enemy itself
+    }
+    updateAim();
+  }
+  if (foe && !isTarget(foe)) refuse(foe);
+  else if (again) confirmAim();
+}
+
 field.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   cancel();

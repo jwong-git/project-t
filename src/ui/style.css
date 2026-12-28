@@ -68,6 +68,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 /* Enemy details, on hover. */
 #foepop{position:fixed;z-index:3;width:154px;padding:9px 11px 10px;pointer-events:none;background:#202b32;border:1px solid var(--red);border-radius:3px;box-shadow:0 6px 20px #0007}
 #foepop h2{margin:0 0 5px;font-size:15px;line-height:1.2;font-weight:800}#foepop .num{font-size:18px}#foepop .num .stat{color:var(--red) !important}
+#foepop p{margin:6px 0 0;font-size:13px;line-height:1.2;font-weight:700;color:#b9c4c7}
 /* One bar, the shape of the HP half on a hero card: enemies have no MP. */
 #foepop .track{height:8px;margin-top:5px;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 100%,0 100%)}#foepop .track i{height:100%;background:var(--red)}
 #foepop ul{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:4px 6px}#foepop li{display:flex;align-items:center;gap:4px;font:400 14px/1 var(--num)}

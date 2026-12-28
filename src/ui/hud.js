@@ -243,8 +243,9 @@ export class Hud {
     pop.style.top = `${Math.max(8, Math.min(bottom - h - 8, y))}px`;
   }
 
-  // An enemy's name, HP and stats, beside it in the arena. `box`: where the enemy is on the screen. No unit: hide it.
-  foe(u, box, brief = false) {
+  // An enemy's name, HP and stats, beside it in the arena. No unit: hide it.
+  // `box`: where the enemy is on the screen. `avoid`: the same for the acting hero. `note`: why it cannot be hit.
+  foe(u, box, { brief = false, note = '', avoid } = {}) {
     const pop = $('foepop');
     pop.hidden = !u;
     if (!u) return;
@@ -261,14 +262,18 @@ export class Hud {
       item.append(statIcon(key), el('span', '', u.stats[key]));
       stats.append(item);
     }
-    pop.replaceChildren(el('h2', '', u.name), hp, track, ...(brief ? [] : [stats]));
-    // To the side, so it covers neither the enemy nor the markers above and below it.
+    pop.replaceChildren(el('h2', '', u.name), hp, track, ...(note ? [el('p', '', note)] : []), ...(brief ? [] : [stats]));
+    // To the side if possible, away from the markers above and below the enemy. It must not hide the acting hero.
     const { offsetWidth: w, offsetHeight: h } = pop;
     const arena = $('field').getBoundingClientRect();
-    const right = box.x + box.r + 10;
-    const x = right + w <= arena.right - 4 ? right : box.x - box.r - 10 - w;
-    pop.style.left = `${Math.max(4, x)}px`;
-    pop.style.top = `${Math.max(arena.top + 4, Math.min(arena.bottom - h - 4, box.y - h / 2))}px`;
+    const side = box.r + 10;
+    const spots = [[box.x + side, box.y - h / 2], [box.x - side - w, box.y - h / 2], [box.x - w / 2, box.y - side - 16 - h], [box.x - w / 2, box.y + side + 10]]
+      .map(([x, y]) => ({ x: Math.max(4, Math.min(arena.right - w - 4, x)), y: Math.max(arena.top + 4, Math.min(arena.bottom - h - 4, y)) }));
+    const hidden = (spot, b) => Math.max(0, Math.min(spot.x + w, b.x + b.r) - Math.max(spot.x, b.x - b.r)) * Math.max(0, Math.min(spot.y + h, b.y + b.r) - Math.max(spot.y, b.y - b.r));
+    const cost = (spot) => hidden(spot, box) * 2 + hidden(spot, avoid);
+    const best = spots.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    pop.style.left = `${best.x}px`;
+    pop.style.top = `${best.y}px`;
   }
 
   // Keeps the numbers in step with the animation, not with the rules engine.

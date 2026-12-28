@@ -725,3 +725,140 @@ test('the joined bar shows low HP and MP at their true length', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+// One hero with an attack of each shape; two enemies 1.1 m apart in range (near, next), and one far out of range.
+const SHAPES = { single: 'long_attack', circle: 'long_magic', line: 'melee_magic', fan: 'mid_magic' };
+async function targetPractice(page, shape) {
+  await ready(page); // the turn before must be over
+  await page.evaluate(() => {
+    const party = projectT.createParty();
+    party.cp = 5;
+    projectT.startBattle(0, party);
+  });
+  await ready(page);
+  return page.evaluate((id) => {
+    const { battle, view } = projectT;
+    const hero = battle.active;
+    const { w, h } = battle.world.bounds;
+    battle.world.boxes.length = battle.world.posts.length = 0;
+    hero.abilities = [battle.units.flatMap((u) => u.abilities).find((a) => a.id === id)];
+    hero.mp = 30;
+    const [near, next, ...far] = battle.units.filter((u) => u.side === 'enemy');
+    battle.units.filter((u) => u.side === 'hero' && u !== hero).forEach((u, i) => Object.assign(u, { x: 1 + i, y: h - 0.6 }));
+    Object.assign(hero, { x: 1.5, y: h / 2 });
+    Object.assign(near, { x: hero.x + 2.4, y: h / 2 - 0.5 });
+    Object.assign(next, { x: hero.x + 2.6, y: h / 2 + 0.6 });
+    far.forEach((u, i) => Object.assign(u, { x: w - 0.6, y: h / 2 - i * 1.2 }));
+    for (const u of battle.units) Object.assign(view.units[u.id], { x: u.x, y: u.y });
+    const spot = (u) => ({ id: u.id, name: u.name, x: u.x, y: u.y, at: view.toClient(u) });
+    return { near: spot(near), next: spot(next), far: spot(far[0]) };
+  }, SHAPES[shape]);
+}
+const aimState = (page) => page.evaluate(() => {
+  const { battle, mode, view } = projectT;
+  const pop = document.querySelector('#foepop');
+  return {
+    mode, targets: view.aim?.targets.map((u) => u.id) ?? [],
+    hurt: battle.units.filter((u) => u.hp < u.stats.HP).map((u) => u.id),
+    panel: pop.hidden ? null : pop.querySelector('h2').textContent,
+    hint: document.querySelector('#hint').textContent,
+  };
+});
+
+for (const input of ['mouse', 'touch', 'keyboard']) {
+  test(`pressing an enemy never attacks a different one: ${input}, all four shapes`, async () => {
+    const { page, errors } = await openPage(gameUrl, input === 'touch' ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : {});
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    for (const shape of Object.keys(SHAPES)) {
+      const { near, next, far } = await targetPractice(page, shape);
+      // A press with no pointer move before it, as when the mouse rests while the target changes.
+      const press = (u) => (input === 'touch' ? page.touchscreen.tap(u.at.x, u.at.y) : page.mouse.click(u.at.x, u.at.y));
+      const waits = async (u, why) => {
+        const s = await aimState(page);
+        assert.equal(s.mode, 'aim', `${shape}: ${why}`);
+        assert.deepEqual(s.hurt, [], `${shape}: ${why}`);
+        if (u) assert.equal(s.panel, u.name, `${shape}: ${why}`);
+        return s;
+      };
+      if (input === 'mouse') await page.mouse.move(near.at.x, near.at.y);
+      await page.keyboard.press('1');
+      const first = await waits(near, 'the nearest enemy is the target');
+      assert.ok(first.targets.includes(near.id));
+      if (input === 'keyboard') {
+        await page.keyboard.press('Tab');
+        await waits(next, 'Tab only switches');
+      } else {
+        for (let i = 0; i < 2; i++) {
+          await press(far);
+          assert.match((await waits(far, 'out of range')).hint, /Out of range/);
+        }
+        if (input === 'touch') await press(near);
+        else {
+          await page.mouse.move(near.at.x, near.at.y);
+          await page.keyboard.press('Tab');
+          await waits(next, 'the panel follows Tab, not the resting mouse');
+          await page.mouse.down();
+          await page.mouse.up();
+        }
+        await waits(near, 'the first press switches back');
+        await (input === 'touch' ? press(next) : page.mouse.move(next.at.x, next.at.y));
+        await waits(next, 'the enemy beside it becomes the target');
+      }
+      assert.ok((await aimState(page)).targets.includes(next.id));
+      await (input === 'keyboard' ? page.keyboard.press('Enter') : press(next));
+      const done = await aimState(page);
+      assert.notEqual(done.mode, 'aim', `${shape}: pressing the target attacks`);
+      assert.ok(done.hurt.includes(next.id), `${shape}: it hits the pressed enemy`);
+      assert.ok(!done.hurt.includes(far.id));
+      if (shape === 'single') assert.deepEqual(done.hurt, [next.id]);
+
+      // Free aim: an enemy out of reach is refused, one in reach is hit.
+      if (input === 'keyboard') continue;
+      const again = await targetPractice(page, shape);
+      await page.keyboard.press('1');
+      await page.keyboard.press('q');
+      if (input === 'mouse') await page.mouse.move(again.far.at.x, again.far.at.y);
+      await press(again.far);
+      await press(again.far);
+      await waits(again.far, 'free aim, out of range');
+      if (input === 'mouse') await page.mouse.move(again.near.at.x, again.near.at.y);
+      await press(again.near);
+      if (input === 'touch') {
+        await waits(again.near, 'free aim, first tap');
+        await press(again.near);
+      }
+      assert.ok((await aimState(page)).hurt.includes(again.near.id), `${shape}: free aim hits the pressed enemy`);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('on a phone, the enemy panel does not cover the acting hero', async () => {
+  const { page, errors } = await openPage(gameUrl, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await targetPractice(page, 'single');
+  for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1.5, 1.5], [-1.5, -1.5]]) {
+    for (const at of [0.2, 0.5, 0.8]) {
+      const spot = await page.evaluate(([x, y, k]) => {
+        const { battle, view } = projectT;
+        const foe = battle.units.find((u) => u.side === 'enemy');
+        Object.assign(battle.active, { x: battle.world.bounds.w * k, y: battle.world.bounds.h / 2 });
+        Object.assign(foe, { x: battle.active.x + x, y: battle.active.y + y });
+        return view.toClient(foe);
+      }, [dx, dy, at]);
+      await page.touchscreen.tap(spot.x, spot.y);
+      const covered = await page.evaluate(() => {
+        const { battle, view } = projectT;
+        const p = document.querySelector('#foepop').getBoundingClientRect();
+        const c = view.toClient(battle.active);
+        return p.width > 0 && c.x > p.left && c.x < p.right && c.y > p.top && c.y < p.bottom;
+      });
+      assert.equal(covered, false, `enemy at ${dx}, ${dy} from a hero at ${at}`);
+    }
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
