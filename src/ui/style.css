@@ -83,8 +83,8 @@ main{display:flex;flex-direction:column;overflow:hidden}
 .num{display:flex;align-items:center;justify-content:space-between;font:400 19px/1 var(--num)}.num.mp{font-size:16px}
 /* One bar, cut in half like the icons: HP above, MP below. Only the right end is pointed, so low values stay visible. */
 .vitals{display:grid;gap:4px;align-self:center}
-.track{--h:18px;position:relative;height:var(--h);background:#26323a;clip-path:polygon(0 0,calc(100% - var(--h)/2) 0,100% 50%,calc(100% - var(--h)/2) 100%,0 100%)}
-.track i{position:absolute;left:0;height:calc(50% - 1px);transition:width .25s}.track .hp{top:0;background:var(--cyan)}.track .mp{bottom:0;background:#5aa2f5}
+.track{--h:18px;position:relative;height:var(--h);background:#26323a;clip-path:polygon(0 0,calc(100% - var(--h)/2) 0,100% 70%,calc(100% - var(--h)*.3) 100%,0 100%)}
+.track i{position:absolute;left:0;transition:width .25s}.track .hp{top:0;height:calc(70% - 1px);background:var(--cyan)}.track .mp{bottom:0;height:calc(30% - 1px);background:#5aa2f5}
 #actions{grid-area:actions;padding:0 8px 12px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 #actions button{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;text-align:left;padding:8px 10px;overflow:hidden}
 #actions b{font-size:16px;font-weight:800}
