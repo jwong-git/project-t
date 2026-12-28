@@ -60,6 +60,7 @@ const play = (events) => view.play(events, (e) => hud.apply(e));
 // Runs enemy turns until a hero can act or the battle is over.
 async function advance() {
   mode = 'busy';
+  showFoe();
   reach = aiming = touchPoint = null;
   view.setReach(null);
   view.aim = view.path = null;
@@ -119,6 +120,7 @@ function enterMove() {
   const left = battle.active.moveLeft;
   hud.hint(`${battle.active.name}'s turn. ${left > 0.05 ? `Click the ground to move (${left.toFixed(1)} m left), or pick` : 'Pick'} an action.`);
   updatePointer();
+  showFoe();
 }
 
 function previewDefault() {
@@ -128,6 +130,7 @@ function previewDefault() {
 
 const doMove = guard(async (path) => {
   mode = 'busy';
+  showFoe();
   view.path = null;
   view.setReach(null);
   await play(battle.move(path));
@@ -136,6 +139,7 @@ const doMove = guard(async (path) => {
 
 const endTurnWith = guard(async (events) => {
   mode = 'busy';
+  showFoe();
   view.aim = view.path = null;
   view.setReach(null);
   hud.actions();
@@ -194,6 +198,7 @@ function updateAim() {
     : lock && foes.length > 1 ? 'cycle' : 'use';
   aiming.shownAs = { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 };
   hud.hint(`${hud.describe(ability, unit)} ${AIM_HINTS[how].text}`, aiming.shownAs);
+  showFoe();
 }
 
 function confirmAim() {
@@ -232,6 +237,20 @@ function toggleHelp() {
 const over = (p) => (f) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r + 0.25;
 const foeAt = (p) => aiming.foes.findIndex(over(p));
 
+let touch = false; // whether the last press came from a finger
+
+// The enemy under the pointer, or else the one the attack is locked on.
+function showFoe() {
+  const at = touch ? touchPoint : pointer;
+  const choosing = mode === 'move' || mode === 'aim';
+  const under = choosing && at && battle.units.find((u) => u.side === 'enemy' && u.hp > 0 && over(at)(u));
+  const foe = under || (mode === 'aim' && aiming.lock && aiming.foes[aiming.index]);
+  // While aiming, only the name and HP show unless the mouse asks for more, so other targets stay visible.
+  const brief = mode === 'aim' && (touch || !under);
+  if (foe) hud.foe(foe, { ...view.toClient(foe), r: (foe.r + 0.25) * view.scale }, brief);
+  else hud.foe(null);
+}
+
 function updatePointer() {
   if (!pointer) return;
   if (mode === 'move') {
@@ -248,17 +267,19 @@ function updatePointer() {
 }
 
 const field = $('field');
-let touch = false; // whether the last press came from a finger
 field.addEventListener('pointerdown', (e) => (touch = e.pointerType === 'touch'));
 field.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') return;
+  touch = false;
   pointer = view.toWorld(e.clientX, e.clientY);
   updatePointer();
+  showFoe();
 });
 field.addEventListener('pointerleave', (e) => {
   if (e.pointerType === 'touch') return;
   pointer = null;
   if (mode === 'move') view.path = null;
+  showFoe();
 });
 field.addEventListener('click', (e) => {
   const point = view.toWorld(e.clientX, e.clientY);
@@ -268,6 +289,7 @@ field.addEventListener('click', (e) => {
   if (touch && !again) {
     touchPoint = point;
     updatePointer();
+    showFoe();
     if (mode === 'move' && view.path) hud.hint(`Tap the spot again to move ${view.path.length.toFixed(1)} m.`);
     return;
   }

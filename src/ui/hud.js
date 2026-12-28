@@ -85,6 +85,7 @@ export class Hud {
     addEventListener('resize', () => {
       if (!this.battle) return;
       this.closeStats();
+      this.foe(null);
       this.#reserveHint();
     });
     document.fonts?.addEventListener('loadingdone', () => this.battle && this.#reserveHint());
@@ -151,7 +152,8 @@ export class Hud {
       return row;
     });
     vitals.append(hp, track, mp);
-    card.append(vitals, el('div', 'pins'));
+    vitals.append(el('div', 'pins'));
+    card.append(vitals);
     // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
     card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id, true));
     card.addEventListener('pointerleave', () => this.#peek(null));
@@ -241,6 +243,34 @@ export class Hud {
     pop.style.top = `${Math.max(8, Math.min(bottom - h - 8, y))}px`;
   }
 
+  // An enemy's name, HP and stats, beside it in the arena. `box`: where the enemy is on the screen. No unit: hide it.
+  foe(u, box, brief = false) {
+    const pop = $('foepop');
+    pop.hidden = !u;
+    if (!u) return;
+    const track = el('div', 'track');
+    const fill = el('i');
+    fill.style.width = `max(2px, ${(100 * u.hp) / u.stats.HP}%)`;
+    track.append(fill);
+    const hp = el('div', 'num');
+    hp.append(statIcon('HP'), el('span', '', `${Math.ceil(u.hp)}/${u.stats.HP}`));
+    const stats = el('ul');
+    for (const key of ['ATK', 'MAG', 'SPD', 'DEF', 'RES', 'MOV']) {
+      const item = el('li');
+      item.title = STATS[key].name;
+      item.append(statIcon(key), el('span', '', u.stats[key]));
+      stats.append(item);
+    }
+    pop.replaceChildren(el('h2', '', u.name), hp, track, ...(brief ? [] : [stats]));
+    // To the side, so it covers neither the enemy nor the markers above and below it.
+    const { offsetWidth: w, offsetHeight: h } = pop;
+    const arena = $('field').getBoundingClientRect();
+    const right = box.x + box.r + 10;
+    const x = right + w <= arena.right - 4 ? right : box.x - box.r - 10 - w;
+    pop.style.left = `${Math.max(4, x)}px`;
+    pop.style.top = `${Math.max(arena.top + 4, Math.min(arena.bottom - h - 4, box.y - h / 2))}px`;
+  }
+
   // Keeps the numbers in step with the animation, not with the rules engine.
   apply(e) {
     const s = this.shown;
@@ -272,7 +302,7 @@ export class Hud {
       card.classList.toggle('ko', s.hp <= 0);
       const tag = card.querySelector('.tag');
       tag.textContent = s.hp <= 0 ? 'KO' : '';
-      // Buffs are pinned on the top edge of the card, each with its turns left.
+      // Buffs sit under the bar, each with its turns left.
       const pins = card.querySelector('.pins');
       pins.replaceChildren();
       pins.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';

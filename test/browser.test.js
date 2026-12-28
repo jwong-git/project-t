@@ -631,6 +631,50 @@ test('a phone held sideways asks to be turned, and the run goes on when it is up
   await desktop.page.close();
 });
 
+for (const touch of [false, true]) {
+  test(`enemy details: ${touch ? 'a tap' : 'hovering'} shows the name, HP and stats, and never uses the attack`, async () => {
+    const { page, errors } = await openPage(gameUrl, touch ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : {});
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    await ready(page);
+    const foe = await page.evaluate(() => {
+      const { battle, view } = projectT;
+      const hero = battle.active;
+      const [a, ...others] = battle.units.filter((u) => u.side === 'enemy');
+      battle.world.boxes.length = battle.world.posts.length = 0;
+      for (const [i, u] of [a, ...others].entries()) Object.assign(u, { x: hero.x + (i ? 9 + i : 1.4), y: hero.y - (i ? i * 2 : 0) });
+      for (const u of battle.units) Object.assign(view.units[u.id], { x: u.x, y: u.y });
+      a.hp = 123;
+      return { id: a.id, name: a.name, ...view.toClient(a) };
+    });
+    const panel = () => page.evaluate(() => {
+      const pop = document.querySelector('#foepop');
+      const box = pop.getBoundingClientRect();
+      return pop.hidden ? null : { text: pop.innerText, stats: pop.querySelectorAll('li').length, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    });
+    const point = () => (touch ? page.touchscreen.tap(foe.x, foe.y) : page.mouse.move(foe.x, foe.y));
+    assert.equal(await panel(), null, 'nothing shows before the player asks');
+    await point();
+    const shown = await panel();
+    assert.ok(shown.text.includes(foe.name) && shown.text.includes('123/'), shown.text);
+    assert.equal(shown.stats, 6);
+    assert.ok(shown.left > foe.x || shown.right < foe.x, 'it does not cover the enemy');
+    await page.keyboard.press('1');
+    await point();
+    assert.equal(await modeOf(page), 'aim', 'looking does not attack');
+    assert.ok((await panel()).text.includes(foe.name));
+    // A click on the panel goes to the arena behind it.
+    assert.equal(await page.evaluate(() => {
+      const box = document.querySelector('#foepop').getBoundingClientRect();
+      return document.elementFromPoint(box.left + 9, box.top + 9).id;
+    }), 'field');
+    await page.keyboard.press('Enter');
+    assert.equal(await panel(), null, 'it closes when the attack starts');
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
 test('the joined bar shows low HP and MP at their true length', async () => {
   const { page, errors } = await openPage(gameUrl);
   await page.evaluate(() => (projectT.view.speed = 20));

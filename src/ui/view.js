@@ -603,9 +603,6 @@ export class View {
     if (this.path) this.#drawPath(g);
     for (const u of this.units) if (u.fade > 0) this.#drawUnit(g, u);
     for (const e of this.effects) this.#drawEffect(g, e);
-    for (const u of this.units) {
-      if (u.stats.side === 'enemy' && u.hp > 0) this.#text(g, `${u.name} ${Math.round(u.shownHp)}`, u.x, u.y + u.r + 0.56, 0.34, '#101418', TEXT);
-    }
     for (const l of this.pendingLabels) this.#text(g, l.text, l.x, l.y + 0.05, 0.36, '#3b474f', TEXT);
     if (this.path) {
       const end = this.path.points.at(-1);
