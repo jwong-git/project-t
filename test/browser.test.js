@@ -630,3 +630,35 @@ test('a phone held sideways asks to be turned, and the run goes on when it is up
   assert.equal(await desktop.page.locator('#upright').isVisible(), false, 'a small desktop window is not a phone');
   await desktop.page.close();
 });
+
+test('the joined bar shows low HP and MP at their true length', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  for (const percent of [0.2, 3, 10, 50, 90]) {
+    await page.evaluate((p) => {
+      const party = projectT.createParty();
+      for (const h of party.heroes) {
+        h.hp *= p / 100;
+        h.mp *= p / 100;
+      }
+      projectT.startBattle(0, party);
+    }, percent);
+    await page.waitForTimeout(400); // the bars slide to their new length
+    const bars = await page.evaluate(() => {
+      // Mid range: does not act first, so its MP has not grown yet.
+      const track = document.querySelectorAll('#cards .hero')[2].querySelector('.track');
+      const box = track.getBoundingClientRect();
+      // Counts the pixels that can really be seen, along the outer edge of each half.
+      const seen = (key, y) => Array.from({ length: Math.floor(box.width) }, (_, x) => document.elementFromPoint(box.left + x + 0.5, y)).filter((e) => e?.className === key).length;
+      return { width: box.width, hp: seen('hp', box.top + 1.5), mp: seen('mp', box.bottom - 1.5) };
+    });
+    const expected = Math.max(2, (bars.width * percent) / 100);
+    // The pointed right end may hide a little of a nearly full bar.
+    const slack = percent > 80 ? 9 : 1;
+    for (const key of ['hp', 'mp']) assert.ok(Math.abs(bars[key] - expected) <= slack, `${key} at ${percent}%: ${bars[key]} px, expected ${expected}`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});

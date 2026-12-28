@@ -283,7 +283,7 @@ export class Hud {
       }
       const full = { hp: u.stats.HP, mp: u.stats.MP };
       for (const key of ['hp', 'mp']) {
-        card.querySelector(`.track .${key}`).style.width = `${(100 * s[key]) / full[key]}%`;
+        card.querySelector(`.track .${key}`).style.width = s[key] > 0 ? `max(2px, ${(100 * s[key]) / full[key]}%)` : '0';
         card.querySelector(`.num.${key} span`).textContent = Math.floor(s[key]);
       }
       const ult = this.#ultPercent(u.id);
