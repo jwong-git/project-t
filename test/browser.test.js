@@ -659,6 +659,25 @@ for (const touch of [false, true]) {
     assert.ok(shown.text.includes(foe.name) && shown.text.includes('123/'), shown.text);
     assert.equal(shown.stats, 6);
     assert.ok(shown.left > foe.x || shown.right < foe.x, 'it does not cover the enemy');
+    if (touch) {
+      const move = () => page.evaluate(() => {
+        const { battle, view, mode } = projectT;
+        return { mode, x: battle.active.x, y: battle.active.y, left: battle.active.moveLeft, path: Boolean(view.path) };
+      });
+      const still = await move();
+      assert.equal(still.path, false, 'no walking path to an enemy');
+      await point();
+      assert.deepEqual(await move(), still, 'a second tap does not move the hero');
+      // Open ground above the hero, away from the enemy.
+      const ground = await page.evaluate(() => projectT.view.toClient({ x: projectT.battle.active.x, y: projectT.battle.active.y - 1.2 }));
+      await page.touchscreen.tap(ground.x, ground.y);
+      assert.deepEqual(await move(), { ...still, path: true }, 'the first tap on the ground only previews');
+      assert.match(await page.textContent('#hint'), /Tap the spot again/);
+      await point();
+      assert.deepEqual(await move(), still, 'tapping the enemy clears the path');
+      assert.doesNotMatch(await page.textContent('#hint'), /Tap the spot again/);
+      assert.ok((await panel()).text.includes(foe.name));
+    }
     await page.keyboard.press('1');
     await point();
     assert.equal(await modeOf(page), 'aim', 'looking does not attack');

@@ -117,10 +117,14 @@ function enterMove() {
   view.setReach(reach);
   hud.actions(null);
   hud.queue();
-  const left = battle.active.moveLeft;
-  hud.hint(`${battle.active.name}'s turn. ${left > 0.05 ? `Click the ground to move (${left.toFixed(1)} m left), or pick` : 'Pick'} an action.`);
+  moveHint();
   updatePointer();
   showFoe();
+}
+
+function moveHint() {
+  const left = battle.active.moveLeft;
+  hud.hint(`${battle.active.name}'s turn. ${left > 0.05 ? `Click the ground to move (${left.toFixed(1)} m left), or pick` : 'Pick'} an action.`);
 }
 
 function previewDefault() {
@@ -236,6 +240,7 @@ function toggleHelp() {
 
 const over = (p) => (f) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r + 0.25;
 const foeAt = (p) => aiming.foes.findIndex(over(p));
+const enemyAt = (p) => battle.alive('enemy').find(over(p));
 
 let touch = false; // whether the last press came from a finger
 
@@ -243,7 +248,7 @@ let touch = false; // whether the last press came from a finger
 function showFoe() {
   const at = touch ? touchPoint : pointer;
   const choosing = mode === 'move' || mode === 'aim';
-  const under = choosing && at && battle.units.find((u) => u.side === 'enemy' && u.hp > 0 && over(at)(u));
+  const under = choosing && at && enemyAt(at);
   const foe = under || (mode === 'aim' && aiming.lock && aiming.foes[aiming.index]);
   // While aiming, only the name and HP show unless the mouse asks for more, so other targets stay visible.
   const brief = mode === 'aim' && (touch || !under);
@@ -285,7 +290,15 @@ field.addEventListener('click', (e) => {
   const point = view.toWorld(e.clientX, e.clientY);
   if (mode !== 'move' && mode !== 'aim') return;
   pointer = point;
-  const again = touchPoint && Math.hypot(point.x - touchPoint.x, point.y - touchPoint.y) < 1.2;
+  if (touch && mode === 'move' && enemyAt(point)) {
+    // Only a look at the enemy: no walking path, however often it is tapped.
+    touchPoint = point;
+    view.path = null;
+    moveHint();
+    showFoe();
+    return;
+  }
+  const again = touchPoint && (mode === 'aim' || view.path) && Math.hypot(point.x - touchPoint.x, point.y - touchPoint.y) < 1.2;
   if (touch && !again) {
     touchPoint = point;
     updatePointer();
