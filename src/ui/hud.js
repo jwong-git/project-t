@@ -244,7 +244,7 @@ export class Hud {
   }
 
   // An enemy's name, HP and stats, beside it in the arena. No unit: hide it.
-  // `box`: where the enemy is on the screen. `avoid`: the same for the acting hero. `note`: why it cannot be hit.
+  // `box`: where the enemy's figure is on the screen, as its middle, half its width (r) and half its height (h). `avoid`: the same for the acting hero. `note`: why it cannot be hit.
   foe(u, box, { brief = false, note = '', avoid } = {}) {
     const pop = $('foepop');
     pop.hidden = !u;
@@ -267,9 +267,9 @@ export class Hud {
     const { offsetWidth: w, offsetHeight: h } = pop;
     const arena = $('field').getBoundingClientRect();
     const side = box.r + 10;
-    const spots = [[box.x + side, box.y - h / 2], [box.x - side - w, box.y - h / 2], [box.x - w / 2, box.y - side - 16 - h], [box.x - w / 2, box.y + side + 10]]
+    const spots = [[box.x + side, box.y - h / 2], [box.x - side - w, box.y - h / 2], [box.x - w / 2, box.y - box.h - 26 - h], [box.x - w / 2, box.y + box.h + 20]]
       .map(([x, y]) => ({ x: Math.max(4, Math.min(arena.right - w - 4, x)), y: Math.max(arena.top + 4, Math.min(arena.bottom - h - 4, y)) }));
-    const hidden = (spot, b) => Math.max(0, Math.min(spot.x + w, b.x + b.r) - Math.max(spot.x, b.x - b.r)) * Math.max(0, Math.min(spot.y + h, b.y + b.r) - Math.max(spot.y, b.y - b.r));
+    const hidden = (spot, b) => Math.max(0, Math.min(spot.x + w, b.x + b.r) - Math.max(spot.x, b.x - b.r)) * Math.max(0, Math.min(spot.y + h, b.y + b.h) - Math.max(spot.y, b.y - b.h));
     const cost = (spot) => hidden(spot, box) * 2 + hidden(spot, avoid);
     const best = spots.reduce((a, b) => (cost(b) < cost(a) ? b : a));
     pop.style.left = `${best.x}px`;

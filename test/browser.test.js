@@ -750,7 +750,12 @@ async function targetPractice(page, shape) {
     Object.assign(next, { x: hero.x + 2.6, y: h / 2 + 0.6 });
     far.forEach((u, i) => Object.assign(u, { x: w - 0.6, y: h / 2 - i * 1.2 }));
     for (const u of battle.units) Object.assign(view.units[u.id], { x: u.x, y: u.y });
-    const spot = (u) => ({ id: u.id, name: u.name, x: u.x, y: u.y, at: view.toClient(u) });
+    // The head, because the enemy in front hides the feet of the one behind.
+    const headOf = (u) => {
+      const { x, y, h: half } = view.figureBox(u);
+      return { x, y: y - half * 0.6 };
+    };
+    const spot = (u) => ({ id: u.id, name: u.name, x: u.x, y: u.y, at: headOf(u) });
     return { near: spot(near), next: spot(next), far: spot(far[0]) };
   }, SHAPES[shape]);
 }
@@ -885,6 +890,145 @@ test('a line attack locks on to and hits an enemy partly behind a round obstacle
   await page.screenshot({ path: process.env.SHOT || undefined });
   await page.keyboard.press('Enter');
   assert.ok((await aimState(page)).hurt.includes(foe));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// ---- The tilted field ----
+
+const onEveryArena = async (page, check) => {
+  for (let index = 0; index < 3; index++) {
+    await page.evaluate((i) => projectT.startBattle(i, projectT.createParty()), index);
+    await ready(page);
+    await check(index);
+  }
+};
+
+for (const [name, options] of [['mouse', {}], ['touch', { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }]]) {
+  test(`2.5D, ${name}: pointing at any part of a figure picks that enemy, and at the floor picks that spot`, { timeout: 120_000 }, async () => {
+    const { page, errors } = await openPage(gameUrl, options);
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    await ready(page);
+    const point = (p) => (name === 'touch' ? page.touchscreen.tap(p.x, p.y) : page.mouse.move(p.x, p.y));
+    const shown = () => page.evaluate(() => (document.querySelector('#foepop').hidden ? null : document.querySelector('#foepop h2').textContent));
+    await onEveryArena(page, async (index) => {
+      const foes = await page.evaluate(() => {
+        const { battle, view } = projectT;
+        const enemies = battle.alive('enemy');
+        return enemies.map((u) => {
+          const { x, y, r, h } = view.figureBox(u);
+          const spots = [[0, -0.8], [0, 0], [0, 0.9], [-0.6, 0.3], [0.6, 0.3]].map(([a, b]) => ({ x: Math.round(x + a * r), y: Math.round(y + b * h) })); // taps come in whole pixels
+          // Not where a nearer enemy is drawn over this one.
+          return { name: u.name, spots: spots.filter((p) => !enemies.some((v) => v.y > u.y && view.isDrawnAt(v, p.x, p.y))) };
+        });
+      });
+      for (const foe of foes) {
+        assert.ok(foe.spots.length > 1);
+        for (const [i, spot] of foe.spots.entries()) {
+          await point(spot);
+          assert.equal(await shown(), foe.name, `battle ${index + 1}, ${foe.name}, spot ${i}`);
+        }
+      }
+      // Open floor in reach: the planned path ends exactly there.
+      const floor = await page.evaluate(() => {
+        const { battle, view } = projectT;
+        const reach = battle.reach();
+        const clear = reach.cells.filter((c) => {
+          const p = view.toClient(c);
+          return battle.alive('enemy').every((u) => view.distanceTo(u, p.x, p.y) > 0.5);
+        });
+        return clear.filter((c, i) => i % Math.ceil(clear.length / 12) === 0).map((c) => ({ x: c.x, y: c.y, at: view.toClient(c) }));
+      });
+      assert.ok(floor.length > 5);
+      for (const cell of floor) {
+        if (name === 'touch') await page.evaluate(() => projectT.view.path = null);
+        await point(cell.at);
+        const state = await page.evaluate(() => ({ mode: projectT.mode, end: projectT.view.path?.points.at(-1) }));
+        if (name === 'touch' && state.mode !== 'move') break; // two taps close together walk there
+        if (!state.end) continue; // the hero's own spot
+        assert.ok(Math.hypot(state.end.x - cell.x, state.end.y - cell.y) < 0.15, JSON.stringify({ index, cell, state }));
+      }
+    });
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('2.5D: of two overlapping enemies the front one is picked, and the head of the other still picks the other', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  const { near: back, next: front } = await targetPractice(page, 'single');
+  const feet = await page.evaluate((p) => projectT.view.toClient(p), back);
+  const name = () => page.textContent('#foepop h2');
+  await page.mouse.move(feet.x, feet.y);
+  assert.equal(await name(), front.name);
+  await page.mouse.move(back.at.x, back.at.y);
+  assert.equal(await name(), back.name);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('2.5D: a unit behind any obstacle can still be seen, and the obstacle is solid again when nobody is there', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  await onEveryArena(page, async (index) => {
+    const count = await page.evaluate(() => projectT.view.blocks.length);
+    for (let i = 0; i < count; i++) {
+      const place = (behind) => page.evaluate(([k, hide]) => {
+        const { battle, view } = projectT;
+        const { boxes, posts } = battle.world;
+        view.calm = true;
+        view.reachLayer = null;
+        const spots = [...boxes.map((b) => ({ x: b.x + b.w / 2, y: b.y })), ...posts.map((p) => ({ x: p.x, y: p.y - p.r }))];
+        const { bounds } = battle.world;
+        // Everyone else waits at the front edge, in front of every obstacle.
+        view.units.forEach((u, n) => Object.assign(u, { x: bounds.x + bounds.w * (0.3 + n * 0.05), y: bounds.y + bounds.h }));
+        const u = view.units.find((v) => v.stats.icon === 'claw');
+        if (hide) Object.assign(u, { x: spots[k].x, y: spots[k].y - 0.5 });
+        const p = view.camera.project(spots[k].x, spots[k].y - 0.5);
+        return { x: p.x, y: p.y - 0.45 * p.s };
+      }, [i, behind]);
+      // The colour of the obstacle where the figure's lower body is.
+      const look = async (behind) => {
+        const p = await place(behind);
+        await page.waitForTimeout(120);
+        return page.evaluate(([at, k]) => {
+          const { view } = projectT;
+          const [r, g, b] = view.g.getImageData(Math.round(at.x * view.dpr), Math.round(at.y * view.dpr), 1, 1).data;
+          return { alpha: view.blocks[k].alpha, red: r - (g + b) / 2 };
+        }, [p, i]);
+      };
+      const empty = await look(false);
+      const hidden = await look(true);
+      const why = JSON.stringify({ index, i, empty, hidden });
+      assert.ok(empty.alpha > 0.95 && empty.red < 10, why);
+      assert.ok(hidden.alpha < 0.4 && hidden.red > 40, why);
+    }
+  });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('2.5D: the panel under a resting mouse is right after enemies have moved', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const spot = await page.evaluate(() => {
+    const { battle, view } = projectT;
+    const { x, y } = view.figureBox(battle.alive('enemy')[0]);
+    return { x, y };
+  });
+  await page.mouse.move(spot.x, spot.y);
+  assert.equal(await page.isVisible('#foepop'), true);
+  await page.evaluate(() => Object.assign(projectT.battle.alive('enemy')[0], { x: 10.8, y: 11.3 }));
+  await page.keyboard.press('1');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#foepop'), false);
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -16,7 +16,8 @@ function noise(seed) {
   return (x, y) => v(x / 330, y / 250) * 0.7 + v(x / 150 + 9, y / 130 + 4) * 0.3;
 }
 
-export function drawContours(g, width, height, seed, color, step = 0.036) {
+// `place` moves each point, for example onto a tilted floor.
+export function drawContours(g, width, height, seed, color, step = 0.036, place = (x, y) => [x, y]) {
   const f = noise(seed);
   const c = 10;
   const nx = Math.ceil(width / c) + 1;
@@ -37,8 +38,8 @@ export function drawContours(g, width, height, seed, color, step = 0.036) {
         if (e < L !== d < L) q.push([(i + (L - e) / (d - e)) * c, (j + 1) * c]);
         if (a < L !== e < L) q.push([i * c, (j + (L - a) / (e - a)) * c]);
         for (let n = 0; n + 1 < q.length; n += 2) {
-          paths[k % 5 ? 0 : 1].moveTo(...q[n]);
-          paths[k % 5 ? 0 : 1].lineTo(...q[n + 1]);
+          paths[k % 5 ? 0 : 1].moveTo(...place(...q[n]));
+          paths[k % 5 ? 0 : 1].lineTo(...place(...q[n + 1]));
         }
       }
     }
