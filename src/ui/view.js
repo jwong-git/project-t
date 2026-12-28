@@ -1,4 +1,5 @@
 // Draws the battlefield and plays battle events as animations.
+import { sightOutline } from '../engine/geometry.js';
 import { CELL } from '../engine/pathing.js';
 import { drawContours } from './contours.js';
 import { drawBubble, drawSprite } from './sprites.js';
@@ -343,7 +344,7 @@ export class View {
       } else await this.wait(0.1);
       this.effects.push({ kind: 'slash', x: target.x, y: target.y, angle: u.facing, color, age: 0, life: 0.25 });
     } else {
-      this.effects.push({ kind: 'area', ability, caster: { x, y }, aim, color, age: 0, life: 0.55 });
+      this.effects.push({ kind: 'area', ability, caster: { x, y }, aim, color, sight: sightOutline(this.battle.world, { x, y }), age: 0, life: 0.55 });
       await this.wait(0.14);
     }
   }
@@ -370,7 +371,7 @@ export class View {
   }
 
   #drawAim(g) {
-    const { ability, caster, aim, targets, preview } = this.aim;
+    const { ability, caster, aim, targets, shielded, sight, preview } = this.aim;
     const color = caster.side === 'hero' ? HERO_AIM : ENEMY_AIM;
     g.save();
     g.lineWidth = 0.05;
@@ -384,17 +385,66 @@ export class View {
     }
     if (ability.shape !== 'single') {
       const area = this.#areaPath(ability, caster, aim);
-      g.globalAlpha = 0.42;
+      // The whole shape in grey, then the part that is not behind cover in colour.
+      g.fillStyle = 'rgba(16,20,24,.2)';
+      g.fill(area);
+      g.save();
+      g.clip(this.#outlinePath(sight));
+      g.globalAlpha = 0.55;
       g.fillStyle = color;
       g.fill(area);
-      g.globalAlpha = 1;
+      g.restore();
       g.strokeStyle = '#101418';
       g.lineWidth = 0.06;
       g.stroke(area);
     }
     g.restore();
     for (const t of targets) this.#bracket(g, t, color);
+    for (const t of shielded) this.#blockedMark(g, caster, t);
     if (preview) this.pendingLabels = targets.map((t, i) => ({ x: t.x, y: t.y - t.r - 0.55, text: preview[i] }));
+    for (const t of shielded) this.pendingLabels.push({ x: t.x, y: t.y - t.r - 0.55, text: 'Blocked', color: '#3b474f' });
+  }
+
+  #outlinePath(points) {
+    const p = new Path2D();
+    points.forEach((q) => p.lineTo(q.x, q.y));
+    p.closePath();
+    return p;
+  }
+
+  // A dashed line to a unit behind cover, with a cross where the obstacle stops it.
+  #blockedMark(g, caster, u) {
+    const { posts, boxes } = this.battle.world;
+    let stop = 1;
+    const inside = (x, y) => posts.some((p) => Math.hypot(p.x - x, p.y - y) < p.r) || boxes.some((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
+    for (let t = 0; t < 1; t += 0.01) {
+      if (inside(caster.x + (u.x - caster.x) * t, caster.y + (u.y - caster.y) * t)) {
+        stop = t;
+        break;
+      }
+    }
+    const x = caster.x + (u.x - caster.x) * stop;
+    const y = caster.y + (u.y - caster.y) * stop;
+    g.save();
+    g.lineCap = 'round';
+    for (const [color, width] of [['#f4f7f5', 0.2], ['#101418', 0.09]]) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      g.setLineDash([0.18, 0.2]);
+      g.beginPath();
+      g.moveTo(caster.x, caster.y);
+      g.lineTo(x, y);
+      g.stroke();
+      g.setLineDash([]);
+      if (stop === 1) continue;
+      g.beginPath();
+      for (const s of [-1, 1]) {
+        g.moveTo(x - 0.24, y - 0.24 * s);
+        g.lineTo(x + 0.24, y + 0.24 * s);
+      }
+      g.stroke();
+    }
+    g.restore();
   }
 
   // Corner brackets around a targeted unit.
@@ -421,6 +471,7 @@ export class View {
     g.save();
     if (e.kind === 'area') {
       const area = this.#areaPath(e.ability, e.caster, e.aim);
+      g.clip(this.#outlinePath(e.sight));
       g.globalAlpha = (1 - t) * 0.85;
       g.fillStyle = e.color;
       g.fill(area);
@@ -542,7 +593,7 @@ export class View {
     for (const u of this.units) {
       if (u.stats.side === 'enemy' && u.hp > 0) this.#text(g, `${u.name} ${Math.round(u.shownHp)}`, u.x, u.y + u.r + 0.56, 0.34, '#101418', TEXT);
     }
-    for (const l of this.pendingLabels) this.#text(g, l.text, l.x, l.y + 0.05, 0.5, '#c22b14', NUM);
+    for (const l of this.pendingLabels) this.#text(g, l.text, l.x, l.y + 0.05, l.color ? 0.36 : 0.5, l.color || '#c22b14', l.color ? TEXT : NUM);
     if (this.path) {
       const end = this.path.points.at(-1);
       this.#text(g, `${this.path.length.toFixed(1)} m`, end.x, end.y - 0.85, 0.44, '#065e56', NUM);

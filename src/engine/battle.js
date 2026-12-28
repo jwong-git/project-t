@@ -1,7 +1,7 @@
 // Battle rules. No drawing here: every action returns a list of events for the screen to play.
-import { createWorld, pathFree, pointFree, pointToSegment, dist } from './geometry.js';
+import { createWorld, pathFree, pointFree, pointToSegment, dist, sightClear } from './geometry.js';
 import { reachField } from './pathing.js';
-import { aimAt, targetsOf } from './shapes.js';
+import { aimAt, targetsOf, touches } from './shapes.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
@@ -218,8 +218,24 @@ export class Battle {
     return null;
   }
 
-  targets(unit, ability, aim) {
-    return targetsOf(ability, unit, aim, this.foesOf(unit));
+  // Foes with no obstacle on the straight line to this unit. Nobody else can be hit, by any attack.
+  visibleFoes(unit) {
+    return this.foesOf(unit).filter((foe) => sightClear(this.world, unit, foe));
+  }
+
+  targets(unit, ability, aim, visible = this.visibleFoes(unit)) {
+    return targetsOf(ability, unit, aim, visible);
+  }
+
+  // Foes this aim would reach if no obstacle stood in the way.
+  shielded(unit, ability, aim) {
+    const visible = this.visibleFoes(unit);
+    return this.foesOf(unit).filter((foe) => !visible.includes(foe) && touches(ability, unit, aim, foe));
+  }
+
+  // Foes in range that are safe behind an obstacle.
+  inCover(unit, ability) {
+    return this.foesOf(unit).filter((foe) => this.shielded(unit, ability, aimAt(ability, unit, foe)).includes(foe));
   }
 
   // Foes that lock-on can snap to, nearest first.

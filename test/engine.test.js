@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { data } from '../src/data/index.js';
 import { planTurn, runPlan } from '../src/engine/ai.js';
 import { Battle, baseDamage, createParty, restParty, speedFactor } from '../src/engine/battle.js';
-import { createWorld, dist, pointFree } from '../src/engine/geometry.js';
+import { createWorld, dist, insidePolygon, pointFree, sightClear, sightOutline } from '../src/engine/geometry.js';
 import { reachField } from '../src/engine/pathing.js';
 import { createRng } from '../src/engine/rng.js';
 import { aimAt, touches } from '../src/engine/shapes.js';
@@ -221,6 +221,88 @@ test('area attacks hit every enemy inside and no ally', () => {
   assert.deepEqual(hits.sort(), [a.id, c.id].sort());
   assert.equal(b.units[0].hp, b.units[0].stats.HP);
   assert.equal(u.ult, 16);
+});
+
+test('obstacles block every kind of attack, for both sides', () => {
+  const b = newBattle();
+  // The box at x 8.6 to 10.2, y 1.8 to 4.4 stands between these two.
+  const heroes = rules.party.map((key) => b.units.find((u) => u.key === key));
+  const foe = b.units.find((u) => u.key === 'grunt');
+  for (const other of b.alive('enemy').filter((e) => e !== foe)) other.hp = 0;
+  place(foe, 10.75, 3);
+  for (const hero of heroes) {
+    heroes.forEach((h, i) => place(h, 1, 1 + i * 2));
+    giveTurn(b, hero.key);
+    place(hero, 8.05, 3);
+    hero.ult = 100;
+    b.cp = 5;
+    for (const a of hero.abilities) {
+      const reaches = { ...a, range: 9, radius: 9, length: 9 };
+      assert.equal(b.targets(hero, reaches, aimAt(reaches, hero, foe)).length, 0, a.name);
+      assert.deepEqual(b.shielded(hero, reaches, aimAt(reaches, hero, foe)), [foe], a.name);
+      assert.equal(b.act(a.id, foe), null, a.name);
+    }
+    assert.equal(b.lockable(hero, hero.abilities[0]).length, 0);
+    assert.ok(b.wait().length);
+  }
+  giveTurn(b, 'grunt');
+  heroes.forEach((h, i) => place(h, 8.05, 1 + i * 1.2));
+  for (const a of foe.abilities) assert.equal(b.act(a.id, heroes[0]), null, a.name);
+});
+
+test('cover: a clear line around the corner works, units do not block, and walls do', () => {
+  const b = newBattle();
+  assert.ok(!sightClear(b.world, { x: 8, y: 3 }, { x: 11, y: 3 }));
+  assert.ok(sightClear(b.world, { x: 8, y: 1.2 }, { x: 11, y: 1.2 }));
+  assert.ok(!sightClear(b.world, { x: 12.8, y: 4.6 }, { x: 16, y: 4.6 }), 'round posts block too');
+  const u = giveTurn(b, 'long');
+  const [front, back] = b.alive('enemy');
+  place(u, 2, 6);
+  place(front, 5, 6);
+  place(back, 7, 6);
+  assert.deepEqual(b.lockable(u, u.abilities[0]), [front, back]);
+  // Battle 2 has a notch in its top wall: no shooting across it.
+  assert.ok(!sightClear(newBattle(1).world, { x: 12, y: 1 }, { x: 18, y: 1 }));
+});
+
+test('cover: the drawn outline agrees with the rule', () => {
+  for (const index of data.battles.keys()) {
+    const { world } = newBattle(index);
+    const { bounds } = world;
+    const rng = createRng(index + 9);
+    const spot = () => {
+      for (;;) {
+        const p = { x: bounds.x + rng.next() * bounds.w, y: bounds.y + rng.next() * bounds.h };
+        if (pointFree(world, [], p.x, p.y, 0.45)) return p;
+      }
+    };
+    for (let i = 0; i < 40; i++) {
+      const from = spot();
+      const outline = sightOutline(world, from).map((p) => [p.x, p.y]);
+      for (let k = 0; k < 25; k++) {
+        const to = spot();
+        assert.equal(insidePolygon(outline, to.x, to.y), sightClear(world, from, to), JSON.stringify({ index, from, to }));
+      }
+    }
+  }
+});
+
+test('AI: walks around cover to attack instead of waiting behind it', () => {
+  const b = newBattle();
+  const g = b.units.find((u) => u.key === 'shooter');
+  for (const u of b.units) if (u !== g && u.key !== 'tank') u.hp = 0;
+  place(g, 10.75, 3);
+  place(b.units[1], 8.05, 3);
+  g.stats = { ...g.stats, MOV: 0.5 };
+  const start = { x: g.x, y: g.y };
+  giveTurn(b, 'shooter');
+  runPlan(b, planTurn(b));
+  assert.ok(dist(g, start) > 0.4, 'it moves');
+  for (let i = 0; i < 12 && b.units[1].hp === b.units[1].stats.HP; i++) {
+    giveTurn(b, 'shooter');
+    runPlan(b, planTurn(b));
+  }
+  assert.ok(b.units[1].hp < b.units[1].stats.HP, 'and in the end it attacks');
 });
 
 test('bubbles: heal, MP and buff work when walked over; enemies cannot take them', () => {

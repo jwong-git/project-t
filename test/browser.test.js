@@ -251,3 +251,27 @@ test('the hint line never covers the arena', async () => {
     await page.close();
   }));
 });
+
+test('an enemy behind an obstacle cannot be hit, and the turn can go on', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  await page.evaluate(() => {
+    const { battle, view } = projectT;
+    const put = (u, x, y) => {
+      Object.assign(u, { x, y });
+      Object.assign(view.units[u.id], { x, y });
+    };
+    put(battle.active, 7, 3);
+    put(battle.alive('enemy')[0], 12, 3);
+  });
+  await page.keyboard.press('1');
+  assert.match(await page.textContent('#hint'), /Behind cover/);
+  await clickAt(page, { x: 12, y: 3 });
+  assert.equal(await modeOf(page), 'aim', 'the attack is not used');
+  await page.keyboard.press('Escape');
+  assert.equal(await modeOf(page), 'move');
+  assert.deepEqual(errors, []);
+  await page.close();
+});

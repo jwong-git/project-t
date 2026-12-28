@@ -74,3 +74,50 @@ export function pathFree(world, blockers, a, b, r) {
   const hitsRound = (c) => pointToSegment(c.x, c.y, a.x, a.y, b.x, b.y) < c.r + r - EPS;
   return !world.posts.some(hitsRound) && !blockers.some(hitsRound);
 }
+
+// Can an attack travel straight from a to b? Obstacles and arena walls stop it; units do not.
+export function sightClear(world, a, b) {
+  if (world.posts.some((p) => pointToSegment(p.x, p.y, a.x, a.y, b.x, b.y) < p.r)) return false;
+  return !world.walls.some((w) => segmentToSegment(a.x, a.y, b.x, b.y, ...w) < EPS);
+}
+
+// How far a ray from `from` travels before it meets a wall or a post.
+function rayLength(world, from, angle) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let best = Infinity;
+  for (const [ax, ay, bx, by] of world.walls) {
+    const ex = bx - ax;
+    const ey = by - ay;
+    const cross = dx * ey - dy * ex;
+    if (Math.abs(cross) < 1e-12) continue;
+    const t = ((ax - from.x) * ey - (ay - from.y) * ex) / cross;
+    const u = ((ax - from.x) * dy - (ay - from.y) * dx) / cross;
+    if (t > 0 && u >= 0 && u <= 1) best = Math.min(best, t);
+  }
+  for (const p of world.posts) {
+    const along = (p.x - from.x) * dx + (p.y - from.y) * dy;
+    const gap = p.r ** 2 - ((p.x - from.x) ** 2 + (p.y - from.y) ** 2 - along ** 2);
+    if (gap > 0 && along > 0) best = Math.min(best, along - Math.sqrt(gap));
+  }
+  return best;
+}
+
+// Outline of everything an attack from this spot can reach, before its own range and shape.
+export function sightOutline(world, from) {
+  const angles = Array.from({ length: 180 }, (_, i) => (i * Math.PI) / 90 - Math.PI);
+  const around = (angle) => angles.push(angle - 1e-4, angle, angle + 1e-4);
+  for (const [x, y] of world.walls) around(Math.atan2(y - from.y, x - from.x));
+  for (const p of world.posts) {
+    const middle = Math.atan2(p.y - from.y, p.x - from.x);
+    const half = Math.asin(Math.min(1, p.r / dist(p, from)));
+    for (let k = -4; k <= 4; k++) around(middle + (half * k) / 4);
+  }
+  return angles
+    .map((a) => Math.atan2(Math.sin(a), Math.cos(a)))
+    .sort((a, b) => a - b)
+    .map((a) => {
+      const d = rayLength(world, from, a);
+      return { x: from.x + Math.cos(a) * d, y: from.y + Math.sin(a) * d };
+    });
+}

@@ -1,5 +1,5 @@
 // Simple AI: find the spot and action worth the most damage for the time it costs.
-import { dist } from './geometry.js';
+import { dist, sightClear } from './geometry.js';
 import { aimAt } from './shapes.js';
 import { trimPath } from './pathing.js';
 
@@ -8,10 +8,11 @@ const KO_BONUS = 120;
 function bestAttackFrom(battle, unit, spot, abilities, foes) {
   let best = null;
   const caster = { ...unit, x: spot.x, y: spot.y };
+  const visible = foes.filter((foe) => sightClear(battle.world, caster, foe));
   for (const ability of abilities) {
-    for (const foe of foes) {
+    for (const foe of visible) {
       const aim = aimAt(ability, caster, foe);
-      const targets = battle.targets(caster, ability, aim);
+      const targets = battle.targets(caster, ability, aim, visible);
       if (!targets.includes(foe)) continue;
       let value = 0;
       for (const t of targets) {
@@ -46,15 +47,16 @@ export function planTurn(battle) {
   }
   if (best) return { path: best.spot.stay ? null : reach.pathTo(best.spot), abilityId: best.ability.id, point: best.point };
 
-  // Nobody in range: walk toward the foe with the shortest way there.
+  // Nobody to hit: walk to the nearest spot with a clear basic attack, around any cover.
+  // If no such spot can be reached, get as close to a foe as possible.
   const far = battle.reach(1e6);
-  let goal = null;
-  for (const cell of far.cells) {
-    const gap = Math.min(...foes.map((f) => dist(f, cell) - f.r - unit.r));
-    const value = Math.max(0, gap - unit.abilities[0].range) * 1000 + cell.cost;
-    if (!goal || value < goal.value) goal = { cell, value };
-  }
-  const full = goal && far.pathTo(goal.cell);
+  const { range } = unit.abilities[0];
+  const gap = (cell) => Math.min(...foes.map((f) => dist(f, cell) - f.r - unit.r));
+  const canAttack = (cell) => foes.some((f) => dist(f, cell) <= range + f.r + unit.r && sightClear(battle.world, cell, f));
+  const cells = [...far.cells].sort((x, y) => x.cost - y.cost);
+  let goal = cells.find(canAttack);
+  if (!goal) for (const cell of cells) if (!goal || gap(cell) < gap(goal)) goal = cell;
+  const full = goal && far.pathTo(goal);
   return { path: full && full.length > 0.05 ? trimPath(full.points, Math.min(unit.moveLeft, full.length)) : null };
 }
 

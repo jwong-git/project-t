@@ -2,6 +2,7 @@
 import { data } from '../data/index.js';
 import { planTurn } from '../engine/ai.js';
 import { Battle, createParty, restParty } from '../engine/battle.js';
+import { sightOutline } from '../engine/geometry.js';
 import { createRng } from '../engine/rng.js';
 import { aimAt } from '../engine/shapes.js';
 import { Hud } from './hud.js';
@@ -81,7 +82,7 @@ async function enemyTurn() {
     const unit = battle.active;
     const ability = unit.abilities.find((a) => a.id === plan.abilityId);
     const aim = aimAt(ability, unit, plan.point);
-    view.aim = { ability, caster: unit, aim, targets: battle.targets(unit, ability, aim) };
+    view.aim = aimPicture(unit, ability, aim);
     hud.queue(ability.delay);
     hud.hint(`${unit.name} uses ${ability.name}.`);
     await view.wait(0.55);
@@ -161,6 +162,16 @@ function choose(id) {
   updateAim();
 }
 
+// What the battlefield shows while someone aims: the shape, who it hits and what is behind cover.
+function aimPicture(unit, ability, aim) {
+  return {
+    ability, caster: unit, aim,
+    targets: battle.targets(unit, ability, aim),
+    shielded: battle.shielded(unit, ability, aim),
+    sight: sightOutline(battle.world, unit),
+  };
+}
+
 function updateAim() {
   const unit = battle.active;
   const { ability, foes, lock, index } = aiming;
@@ -174,9 +185,10 @@ function updateAim() {
     return `${Math.round(d * randomMin)}-${Math.round(d * randomMax)}`;
   });
   aiming.targets = targets;
-  view.aim = { ability, caster: unit, aim, targets, preview };
+  view.aim = { ...aimPicture(unit, ability, aim), preview };
   const how = !targets.length
-    ? foes.length ? 'No enemy inside. Aim at one.' : 'No enemy in range. Cancel to move, or Wait.'
+    ? foes.length ? 'No enemy inside. Aim at one.'
+      : battle.inCover(unit, ability).length ? 'Behind cover. Move for a clear line, or Wait.' : 'No enemy in range. Cancel to move, or Wait.'
     : lock && foes.length > 1 ? 'Click to use. Tab: next target.' : 'Click to use.';
   hud.hint(`${hud.describe(ability)} ${how}`, { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 });
 }
