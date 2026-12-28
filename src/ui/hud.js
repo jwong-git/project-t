@@ -40,11 +40,14 @@ function ultRing() {
   return ring;
 }
 
+// How far each weapon sticks out, in body radii. Unit and weapon are centred together, to fill the ring.
+const REACH = { sword: 1.75, spear: 2.2, bow: 1.6 };
+
 function portrait(stats, size) {
   const c = el('canvas', 'portrait');
   c.width = c.height = size * 2;
-  c.style.width = c.style.height = `${size}px`;
-  drawSprite(c.getContext('2d'), stats, size * 0.94, size, size * 0.62, stats.side === 'hero' ? 0 : Math.PI);
+  const radius = size * 0.62;
+  drawSprite(c.getContext('2d'), stats, size - (radius * ((REACH[stats.icon] ?? 1) - 1)) / 2, size, radius, stats.side === 'hero' ? 0 : Math.PI);
   return c;
 }
 
@@ -93,7 +96,7 @@ export class Hud {
         for (const { text, foes, usable } of Object.values(AIM_HINTS)) {
           const copy = bar.cloneNode(true);
           copy.style.minHeight = '0';
-          copy.querySelector('#hint').textContent = `${this.describe(a)} ${text}`;
+          copy.querySelector('#hint').textContent = `${this.describe(a, u)} ${text}`;
           copy.querySelector('#aimbar').hidden = false;
           copy.querySelector('#lock').hidden = !foes;
           copy.querySelector('#lock').textContent = LOCK_LABELS.free;
@@ -116,17 +119,17 @@ export class Hud {
     card.setAttribute('aria-describedby', 'statpop');
     // The Ultimate gauge is a ring around the portrait, so it does not read as a third HP or MP bar.
     const gauge = el('div', 'gauge');
-    gauge.append(ultRing(), portrait(u.stats, 34), el('span', 'ultn'));
-    const head = el('div', 'head');
-    head.append(el('b', '', u.name), el('span', 'tag'));
-    card.append(gauge, head);
+    gauge.append(ultRing(), portrait(u.stats, 96), el('span', 'tag'), el('span', 'ultn'));
+    card.append(gauge);
     for (const [key, label] of [['hp', 'HP'], ['mp', 'MP']]) {
       const row = el('div', `bar ${key}`);
       const track = el('span', 'track');
       track.append(el('i'));
       const name = el('span', 'k', label);
       name.prepend(statIcon(label));
-      row.append(name, track, el('span', 'v'));
+      const value = el('span', 'v');
+      value.append(el('span', 'n'), el('small', '', `/${u.stats[label]}`));
+      row.append(name, track, value);
       card.append(row);
     }
     // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
@@ -254,7 +257,7 @@ export class Hud {
       for (const key of ['hp', 'mp']) {
         const row = card.querySelector(`.${key}`);
         row.querySelector('i').style.width = `${(100 * s[key]) / full[key]}%`;
-        row.querySelector('.v').textContent = Math.floor(s[key]);
+        row.querySelector('.n').textContent = Math.floor(s[key]);
       }
       const ult = this.#ultPercent(u.id);
       const gauge = card.querySelector('.gauge');
@@ -262,6 +265,9 @@ export class Hud {
       gauge.querySelector('.fill').style.strokeDasharray = `${ult} 100`;
       gauge.querySelector('.ultn').textContent = ult >= 100 ? 'ULT' : `${ult}%`;
       gauge.title = ult >= 100 ? 'Ultimate ready' : `Ultimate gauge ${ult}%`;
+      // The card shows no name, so screen readers get it here. Everyone else finds it in the stats popup.
+      const state = s.hp <= 0 ? 'KO' : [`HP ${Math.floor(s.hp)} of ${full.hp}`, `MP ${Math.floor(s.mp)} of ${full.mp}`, gauge.title, tag.title].filter(Boolean).join(', ');
+      card.setAttribute('aria-label', `${u.name}: ${state}`);
     }
     const max = battle.rules.cp.max;
     $('cp').replaceChildren(...Array.from({ length: max }, (_, i) => el('i', i < shown.cp ? 'on' : '')));
@@ -270,8 +276,9 @@ export class Hud {
   }
 
   // Now + the next 8 turns. `percent` previews where the active unit would land.
+  // With no action chosen, that is where Wait would put it.
   // Shape tells the sides apart. Only the active unit's own next turn is moved out of line.
-  queue(percent = 100) {
+  queue(percent = this.battle.active.side === 'hero' ? this.battle.waitPercent() : 100) {
     const { battle } = this;
     const list = $('queue');
     const before = new Map([...this.rows].map(([key, item]) => [key, item.getBoundingClientRect()]));
@@ -294,7 +301,7 @@ export class Hud {
       add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : '');
     }
     // A slow action can land beyond the list; show it at the end.
-    if (!marked && battle.active.hp > 0) add(battle.active, `+${Math.round(battle.delayFor(battle.active, percent))}`, 'mine');
+    if (!marked && battle.active.hp > 0) add(battle.active, this.#ticks(battle.active, percent), 'mine');
     list.replaceChildren(...rows.values());
     this.rows = rows;
     if (calm.matches) return;
@@ -310,6 +317,11 @@ export class Hud {
         { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' },
       );
     }
+  }
+
+  // The same number everywhere: how far away the unit's next turn is.
+  #ticks(unit, percent) {
+    return `+${Math.round(this.battle.delayFor(unit, percent))}`;
   }
 
   #queueRow(u) {
@@ -340,7 +352,7 @@ export class Hud {
       return b;
     });
     const percent = enabled ? battle.waitPercent() : 60;
-    const wait = this.#button(5, 'Wait', 'End turn', enabled ? `Delay ${percent}%` : '');
+    const wait = this.#button(5, 'Wait', 'End turn', enabled ? `Next ${this.#ticks(unit, percent)}` : '');
     wait.disabled = !enabled;
     wait.classList.add('wait');
     wait.addEventListener('click', this.handlers.wait);
@@ -356,9 +368,9 @@ export class Hud {
     return b;
   }
 
-  describe(a) {
+  describe(a, unit) {
     const size = { single: `${a.range} m`, circle: `${a.radius} m radius, reach ${a.range} m`, line: `${a.length} m long`, fan: `${a.radius} m, ${a.angle}°` }[a.shape];
-    return `${a.name}: ${SHAPE[a.shape].toLowerCase()}, ${size}. ${a.power}% ${a.stat}, delay ${a.delay}%.`;
+    return `${a.name}: ${SHAPE[a.shape].toLowerCase()}, ${size}. ${a.power}% ${a.stat}, next turn ${this.#ticks(unit, a.delay)}.`;
   }
 
   hint(text, aiming = null) {

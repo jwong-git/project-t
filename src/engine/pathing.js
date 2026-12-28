@@ -2,7 +2,7 @@
 // It is a shortest-path search on a fine grid, where each step may cut straight
 // back to an earlier corner. Paths are therefore straight lines around obstacles,
 // and their real length is what counts against MOV.
-import { dist, pathFree, pointFree } from './geometry.js';
+import { clearance, dist, pathFree, pointFree } from './geometry.js';
 
 export const CELL = 0.25;
 
@@ -38,7 +38,9 @@ class Heap {
   }
 }
 
-export function reachField(world, blockers, start, radius, budget) {
+// `margin` searches a little past the budget, so that a drawing can place the edge exactly.
+export function reachField(world, blockers, start, radius, budget, margin = 0) {
+  const limit = budget + margin;
   const { bounds } = world;
   const cols = Math.round(bounds.w / CELL);
   const rows = Math.round(bounds.h / CELL);
@@ -57,7 +59,7 @@ export function reachField(world, blockers, start, radius, budget) {
   const clear = (a, b) => pathFree(world, blockers, a, b, radius);
   const heap = new Heap();
   const offer = (i, c, from) => {
-    if (c <= budget && c < cost[i] - 1e-9) {
+    if (c <= limit && c < cost[i] - 1e-9) {
       cost[i] = c;
       parent[i] = from;
       heap.push(c, i);
@@ -92,17 +94,17 @@ export function reachField(world, blockers, start, radius, budget) {
         if (done[n] || !isFree(n)) continue;
         const p = at(n);
         const direct = cornerCost + dist(corner, p);
-        if (direct < cost[n] - 1e-9 && direct <= budget && clear(corner, p)) offer(n, direct, from);
+        if (direct < cost[n] - 1e-9 && direct <= limit && clear(corner, p)) offer(n, direct, from);
         else {
           const step = cost[i] + dist(here, p);
-          if (step < cost[n] - 1e-9 && step <= budget && clear(here, p)) offer(n, step, i);
+          if (step < cost[n] - 1e-9 && step <= limit && clear(here, p)) offer(n, step, i);
         }
       }
     }
   }
 
   const cells = [];
-  for (let i = 0; i < cost.length; i++) if (cost[i] < Infinity) cells.push({ ...at(i), cost: cost[i], i });
+  for (let i = 0; i < cost.length; i++) if (cost[i] <= budget) cells.push({ ...at(i), cost: cost[i], i });
 
   const trace = (i) => {
     const points = [];
@@ -134,7 +136,14 @@ export function reachField(world, blockers, start, radius, budget) {
     return { points: trace(near.i), length: near.cost };
   };
 
-  return { cells, cols, budget, pathTo };
+  // How far inside the area a cell is, in metres. Negative means outside it.
+  const depth = (i) => {
+    const p = at(i);
+    const room = clearance(world, blockers, p.x, p.y, radius);
+    return room < 0 ? room : Math.min(room, Math.max(budget - cost[i], -CELL));
+  };
+
+  return { cells, cols, budget, pathTo, depth };
 }
 
 // Cuts a path short once it reaches `length` metres.

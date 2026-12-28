@@ -395,3 +395,16 @@ test('whole battles keep every rule limit, and a seed replays the same battle', 
     assert.deepEqual(run(index), first);
   }
 });
+
+test('walking range: in open ground its edge is a true circle', () => {
+  const world = createWorld({ polygon: [[0, 0], [20, 0], [20, 20], [0, 20]], obstacles: [] });
+  const start = { x: 10.07, y: 9.91 };
+  const reach = reachField(world, [], start, 0.45, 5, 0.5);
+  for (let row = 0; row < 80; row++) {
+    for (let col = 0; col < 80; col++) {
+      const away = 5 - Math.hypot((col + 0.5) * 0.25 - start.x, (row + 0.5) * 0.25 - start.y);
+      if (Math.abs(away) < 0.2) near(reach.depth(row * reach.cols + col), away);
+    }
+  }
+  assert.equal(reach.cells.length, reachField(world, [], start, 0.45, 5).cells.length, 'the margin adds no walking distance');
+});

@@ -300,6 +300,29 @@ test('hero stats: hover peeks, a click keeps them open, Escape closes them befor
   await page.close();
 });
 
+test('hero cards show no name, but screen readers and the stats popup still have it, and nothing overflows', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  for (const [width, height] of [[1280, 760], [1100, 580], [720, 800], [390, 780], [360, 640]]) {
+    await page.setViewportSize({ width, height });
+    const cards = await page.evaluate(() => [...document.querySelectorAll('#cards .hero')].map((card) => {
+      const { name } = projectT.battle.units[card.dataset.id];
+      const parts = [card, ...card.querySelectorAll('.bar')];
+      return {
+        visible: card.innerText.includes(name),
+        label: card.getAttribute('aria-label').startsWith(`${name}: `),
+        fits: parts.every((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1),
+      };
+    }));
+    assert.equal(cards.length, 4);
+    for (const card of cards) assert.deepEqual(card, { visible: false, label: true, fits: true }, `${width}x${height}`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('a damage boost glows in the arena and shows its icon on the card and in the stats, until it runs out', async () => {
   const { page, errors } = await openPage(gameUrl);
   await page.evaluate(() => (projectT.view.speed = 20));
@@ -412,6 +435,9 @@ test('the arena keeps its size and place while aiming, and is not squeezed in a 
     projectT.startBattle(0, party);
   });
   await ready(page);
+  // Text sizes settle once the web fonts are in.
+  await page.waitForLoadState('load');
+  await page.evaluate(() => document.fonts.ready);
   const stage = () => page.evaluate(async () => {
     for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
     const { top, height } = document.querySelector('.stage').getBoundingClientRect();
@@ -450,6 +476,82 @@ test('the "Battle won" text says that the Ultimate gauge carries over', async ()
   await page.waitForFunction(() => projectT.mode === 'panel');
   assert.equal(await visiblePanel(page), 'between');
   assert.match(await page.locator('[data-panel="between"] .details').textContent(), /MP, CP and the Ultimate gauge carry over/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the next-turn pointer matches the real wait for every action, with and without a move', { timeout: 120_000 }, async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 40));
+  await page.click('#start');
+  await ready(page);
+  await page.evaluate(() => projectT.battle.units.forEach((u) => (u.hp = u.stats.HP = 1e7))); // nobody falls
+  const todo = {};
+  const promised = {};
+  let checked = 0;
+  while (checked < 40) {
+    const { id, time } = await page.evaluate(() => {
+      const { battle } = projectT;
+      const u = battle.active;
+      battle.cp = 5;
+      Object.assign(u, { x: 10, y: 6.2, mp: u.stats.MP, ult: 100 });
+      battle.units.filter((v) => v !== u).forEach((v, i) => Object.assign(v, { x: v.side === 'enemy' && i % 2 ? 11.4 : 1 + i, y: v.side === 'enemy' && i % 2 ? 6.2 : 1 }));
+      return { id: u.id, time: battle.time };
+    });
+    if (promised[id]) {
+      assert.ok(Math.abs(time - promised[id].at - promised[id].shown) <= 0.5 + 1e-6, `hero ${id}, ${promised[id].what}: shown ${promised[id].shown}, real ${time - promised[id].at}`);
+      checked++;
+    }
+    todo[id] ??= [1, 2, 3, 4, 5].flatMap((key) => [{ key, move: false }, { key, move: true }]);
+    const { key, move } = todo[id].shift() ?? { key: 5, move: false };
+    // Choosing and cancelling refreshes the walking range after the teleport above.
+    await page.keyboard.press('1');
+    await page.keyboard.press('Escape');
+    if (move) {
+      await clickAt(page, { x: 10, y: 7 });
+      await page.waitForFunction(() => projectT.mode === 'move' && projectT.battle.active.moved);
+    }
+    const pointer = () => page.evaluate(() => Number(document.querySelector('#queue .mine span').textContent));
+    let shown = await pointer(); // for Wait: what the screen shows before anything is chosen
+    if (key < 5) {
+      await page.keyboard.press(String(key));
+      assert.equal(await modeOf(page), 'aim', `hero ${id}, action ${key}`);
+      shown = await pointer();
+    }
+    promised[id] = { shown, at: time, what: `action ${key}, ${move ? 'moved' : 'not moved'}` };
+    await page.keyboard.press(key < 5 ? 'Enter' : '5');
+    await ready(page);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('an enemy behind cover gets the grey marker, and clicking it never hits someone else', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const hidden = await page.evaluate(() => {
+    const { battle } = projectT;
+    const u = battle.active;
+    const [post] = battle.world.posts;
+    const foes = battle.units.filter((v) => v.side === 'enemy');
+    battle.units.forEach((v, i) => Object.assign(v, { x: 1 + i, y: 1 }));
+    Object.assign(u, { x: post.x - post.r - 1, y: post.y });
+    Object.assign(foes[0], { x: post.x + post.r + 1, y: post.y });
+    Object.assign(foes[1], { x: u.x, y: u.y - 1.5 });
+    return { id: foes[0].id, x: foes[0].x, y: foes[0].y };
+  });
+  await page.keyboard.press('1');
+  const aim = () => page.evaluate(() => ({ blocked: projectT.view.aim?.blocked.map((u) => u.id), hits: projectT.view.aim?.targets.length }));
+  const { blocked, hits } = await aim();
+  assert.ok(blocked.includes(hidden.id));
+  assert.equal(hits, 1);
+  await clickAt(page, hidden);
+  assert.equal(await modeOf(page), 'aim', 'the turn is not used');
+  assert.match(await page.locator('#hint').textContent(), /Blocked/);
+  await page.keyboard.press('Enter');
+  assert.notEqual(await modeOf(page), 'aim');
   assert.deepEqual(errors, []);
   await page.close();
 });

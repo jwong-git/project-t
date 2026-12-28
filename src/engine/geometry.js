@@ -66,6 +66,13 @@ export function pointFree(world, blockers, x, y, r) {
   return !world.posts.some(hitsRound) && !blockers.some(hitsRound);
 }
 
+// Room left around a circle of radius r at (x, y). Negative means it does not fit there.
+export function clearance(world, blockers, x, y, r) {
+  const wall = Math.min(...world.walls.map((w) => pointToSegment(x, y, w[0], w[1], w[2], w[3])));
+  const open = insidePolygon(world.polygon, x, y) && !world.boxes.some((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
+  return Math.min(open ? wall : -wall, ...[...world.posts, ...blockers].map((c) => Math.hypot(x - c.x, y - c.y) - c.r)) - r;
+}
+
 // Can a circle of radius r slide from a to b? Both ends must already be free.
 export function pathFree(world, blockers, a, b, r) {
   for (const w of world.walls) {

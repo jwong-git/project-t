@@ -8,6 +8,7 @@ const NUM = '"Share Tech Mono", ui-monospace, Consolas, monospace';
 const TEXT = 'Manrope, system-ui, sans-serif';
 const HERO_AIM = '#f2b632';
 const ENEMY_AIM = '#e5482d';
+const BLOCKED = '#a9b4b7';
 const BUBBLE_TEXT = { heal: ['HP', '#1c8a4c'], mp: ['MP', '#1f66c4'], buff: ['ATK, MAG +20%', '#b87400'] };
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const angleTo = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
@@ -169,7 +170,12 @@ export class View {
     this.reachLayer = null;
     if (!reach?.cells.length) return;
     // Each square between four neighbouring cells gets the part that is inside the area.
-    const inside = new Map(reach.cells.map((c) => [c.i, Math.min(CELL, reach.budget - c.cost) + 0.02]));
+    const depths = new Map();
+    const depth = (i) => {
+      if (!depths.has(i)) depths.set(i, reach.depth(i) || 1e-6);
+      return depths.get(i);
+    };
+    const inside = new Set(reach.cells.map((c) => c.i));
     // Lone cells in a tight gap would only show as specks.
     for (const { i } of reach.cells) {
       if (![i - 1, i + 1, i - reach.cols, i + reach.cols].some((n) => inside.has(n))) inside.delete(i);
@@ -186,7 +192,7 @@ export class View {
         seen.add(n);
         const col = ((n % cols) + cols) % cols;
         const row = Math.floor(n / cols);
-        const corners = [[0, 0, n], [1, 0, n + 1], [1, 1, n + cols + 1], [0, 1, n + cols]].map(([dc, dr, id]) => ({ at: spot(col + dc, row + dr), v: inside.get(id) ?? -0.12 }));
+        const corners = [[0, 0, n], [1, 0, n + 1], [1, 1, n + cols + 1], [0, 1, n + cols]].map(([dc, dr, id]) => ({ at: spot(col + dc, row + dr), v: inside.has(id) ? Math.max(1e-6, depth(id)) : Math.min(-1e-6, depth(id)) }));
         const cuts = [];
         const shape = [];
         corners.forEach((c, k) => {
@@ -376,7 +382,7 @@ export class View {
   }
 
   #drawAim(g) {
-    const { ability, caster, aim, targets, shielded, sight, preview } = this.aim;
+    const { ability, caster, aim, targets, shielded, blocked, sight } = this.aim;
     const color = caster.side === 'hero' ? HERO_AIM : ENEMY_AIM;
     g.save();
     g.lineWidth = 0.05;
@@ -406,8 +412,10 @@ export class View {
     g.restore();
     for (const t of targets) this.#bracket(g, t, color);
     for (const t of shielded) this.#blockedMark(g, caster, t);
-    if (preview) this.pendingLabels = targets.map((t, i) => ({ x: t.x, y: t.y - t.r - 0.55, text: preview[i] }));
-    for (const t of shielded) this.pendingLabels.push({ x: t.x, y: t.y - t.r - 0.55, text: 'Blocked', color: '#3b474f' });
+    for (const t of blocked) {
+      this.#bracket(g, t, BLOCKED, true);
+      this.pendingLabels.push({ x: t.x, y: t.y - t.r - 0.55, text: 'Blocked' });
+    }
   }
 
   #outlinePath(points) {
@@ -453,8 +461,8 @@ export class View {
   }
 
   // Corner brackets around a targeted unit.
-  #bracket(g, u, color) {
-    const s = u.r + 0.22 + (this.calm ? 0 : Math.sin(this.clock * 6) * 0.04);
+  #bracket(g, u, color, still = this.calm) {
+    const s = u.r + 0.22 + (still ? 0 : Math.sin(this.clock * 6) * 0.04);
     g.save();
     g.translate(u.x, u.y);
     for (const [stroke, width] of [['#101418', 0.17], [color, 0.09]]) {
@@ -598,7 +606,7 @@ export class View {
     for (const u of this.units) {
       if (u.stats.side === 'enemy' && u.hp > 0) this.#text(g, `${u.name} ${Math.round(u.shownHp)}`, u.x, u.y + u.r + 0.56, 0.34, '#101418', TEXT);
     }
-    for (const l of this.pendingLabels) this.#text(g, l.text, l.x, l.y + 0.05, l.color ? 0.36 : 0.5, l.color || '#c22b14', l.color ? TEXT : NUM);
+    for (const l of this.pendingLabels) this.#text(g, l.text, l.x, l.y + 0.05, 0.36, '#3b474f', TEXT);
     if (this.path) {
       const end = this.path.points.at(-1);
       this.#text(g, `${this.path.length.toFixed(1)} m`, end.x, end.y - 0.85, 0.44, '#065e56', NUM);

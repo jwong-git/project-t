@@ -149,9 +149,9 @@ export class Battle {
     return this.alive().filter((u) => u !== unit);
   }
 
-  reach(budget = this.active.moveLeft) {
+  reach(budget = this.active.moveLeft, margin = 0) {
     const u = this.active;
-    return reachField(this.world, this.blockersFor(u), u, u.r, budget);
+    return reachField(this.world, this.blockersFor(u), u, u.r, budget, margin);
   }
 
   // Walks the active unit along points that came from reach().pathTo().

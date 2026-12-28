@@ -3,6 +3,7 @@ import { data } from '../data/index.js';
 import { planTurn } from '../engine/ai.js';
 import { Battle, createParty, restParty } from '../engine/battle.js';
 import { sightOutline } from '../engine/geometry.js';
+import { CELL } from '../engine/pathing.js';
 import { createRng } from '../engine/rng.js';
 import { aimAt } from '../engine/shapes.js';
 import { AIM_HINTS, Hud } from './hud.js';
@@ -111,7 +112,7 @@ function enterMove() {
   mode = 'move';
   aiming = touchPoint = null;
   view.aim = view.path = null;
-  reach = battle.active.moveLeft > 0.05 ? battle.reach() : null;
+  reach = battle.active.moveLeft > 0.05 ? battle.reach(battle.active.moveLeft, 2 * CELL) : null;
   view.setReach(reach);
   hud.actions(null);
   hud.queue();
@@ -145,6 +146,7 @@ const endTurnWith = guard(async (events) => {
 
 function doWait() {
   if (mode !== 'move' && mode !== 'aim') return;
+  hud.queue(); // the pointer may still show another action
   endTurnWith(battle.wait());
 }
 
@@ -164,10 +166,12 @@ function choose(id) {
 
 // What the battlefield shows while someone aims: the shape, who it hits and what is behind cover.
 function aimPicture(unit, ability, aim) {
+  const shielded = battle.shielded(unit, ability, aim);
   return {
     ability, caster: unit, aim,
     targets: battle.targets(unit, ability, aim),
-    shielded: battle.shielded(unit, ability, aim),
+    shielded, // the aim reaches them, but an obstacle is in the way
+    blocked: shielded, // who gets the grey marker
     sight: sightOutline(battle.world, unit),
   };
 }
@@ -179,24 +183,25 @@ function updateAim() {
   aiming.point = { x: point.x, y: point.y };
   const aim = aimAt(ability, unit, point);
   const targets = battle.targets(unit, ability, aim);
-  const { randomMin, randomMax } = battle.rules.damage;
-  const preview = targets.map((t) => {
-    const d = battle.expectedDamage(unit, ability, t);
-    return `${Math.round(d * randomMin)}-${Math.round(d * randomMax)}`;
-  });
   aiming.targets = targets;
-  view.aim = { ...aimPicture(unit, ability, aim), preview };
+  // A hero sees every enemy in range that an obstacle protects, not only the one under the pointer.
+  aiming.blocked = battle.inCover(unit, ability);
+  const picture = aimPicture(unit, ability, aim);
+  view.aim = { ...picture, blocked: [...new Set([...aiming.blocked, ...picture.shielded])] };
   const how = !targets.length
     ? foes.length ? 'empty'
-      : battle.inCover(unit, ability).length ? 'cover' : 'range'
+      : aiming.blocked.length ? 'cover' : 'range'
     : lock && foes.length > 1 ? 'cycle' : 'use';
-  hud.hint(`${hud.describe(ability)} ${AIM_HINTS[how].text}`, { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 });
+  aiming.shownAs = { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 };
+  hud.hint(`${hud.describe(ability, unit)} ${AIM_HINTS[how].text}`, aiming.shownAs);
 }
 
 function confirmAim() {
   if (mode !== 'aim' || !aiming.targets.length) return;
   const events = battle.act(aiming.ability.id, aiming.point);
-  if (events) endTurnWith(events);
+  if (!events) return;
+  hud.queue(aiming.ability.delay);
+  endTurnWith(events);
 }
 
 function toggleLock() {
@@ -224,7 +229,8 @@ function toggleHelp() {
 
 // ---- Mouse, touch, keyboard ----
 
-const foeAt = (p) => aiming.foes.findIndex((f) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r + 0.25);
+const over = (p) => (f) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r + 0.25;
+const foeAt = (p) => aiming.foes.findIndex(over(p));
 
 function updatePointer() {
   if (!pointer) return;
@@ -266,8 +272,11 @@ field.addEventListener('click', (e) => {
     return;
   }
   if (!touch) updatePointer();
-  if (mode === 'aim') confirmAim();
-  else if (view.path) doMove(view.path);
+  if (mode === 'aim') {
+    // Locked on to someone else: a click on a blocked enemy must not hit that other one.
+    if (aiming.lock && aiming.blocked.some(over(point))) hud.hint('Blocked by an obstacle. Pick another target, or cancel to move.', aiming.shownAs);
+    else confirmAim();
+  } else if (view.path) doMove(view.path);
 });
 field.addEventListener('contextmenu', (e) => {
   e.preventDefault();
