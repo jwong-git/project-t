@@ -111,4 +111,8 @@ body{grid-template:"queue queue" auto "main main" minmax(0,1fr) "cp bubbles" aut
 /* Wide enough to keep the ring beside the bars, which leaves the arena more height. */
 @media(min-width:680px) and (max-width:900px){#cards .hero{--g:64px;display:grid;gap:6px 9px;padding:4px 8px}.gauge{margin:0}.bar.mp{margin-top:0}}
 @media(max-width:560px){.track{height:6px}#actions .nm{display:none}#actions .note{font-size:13px;line-height:1.1}#actions b{font-size:13px}#aimbar button{padding-inline:10px}#overlay{background:#0e1316f2}}
+/* A phone held sideways has no height left for the arena. The game stays as it is underneath. */
+#upright{display:none;position:fixed;inset:0;z-index:9;place-items:center;padding:20px;text-align:center;background:var(--bg)}
+#upright p{margin:0;font-size:17px;color:#cdd8d9}#upright b{display:block;margin-bottom:6px;font-size:28px;font-weight:800;color:var(--ink)}
+@media(orientation:landscape) and (max-height:450px) and (pointer:coarse){#upright{display:grid}}
 @media(prefers-reduced-motion:reduce){.track i,.gauge .fill{transition:none}}

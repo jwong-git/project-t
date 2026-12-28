@@ -596,3 +596,37 @@ test('the pointer shows the action chosen by key, even with the mouse resting on
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('a phone held sideways asks to be turned, and the run goes on when it is upright again', async () => {
+  const { page, errors } = await openPage(gameUrl, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.tap('#start');
+  await ready(page);
+  const message = page.locator('#upright');
+  const state = () => page.evaluate(() => {
+    const { battle, mode, view } = projectT;
+    return JSON.stringify([mode, battle.index, battle.turns, battle.activeId, battle.units.map((u) => [u.x, u.y, u.hp, u.mp]), view.scale]);
+  });
+  const before = await state();
+  assert.equal(await message.isVisible(), false);
+  for (const [width, height] of [[667, 375], [844, 390], [932, 430]]) {
+    await page.setViewportSize({ width, height });
+    assert.equal(await message.isVisible(), true, `${width} x ${height}`);
+    await page.touchscreen.tap(width / 2, height / 2);
+    await page.touchscreen.tap(width / 2, height / 2);
+    await page.setViewportSize({ width: 390, height: 780 });
+    assert.equal(await message.isVisible(), false);
+    await page.waitForTimeout(100);
+    assert.equal(await state(), before, 'nothing changed');
+  }
+  await page.tap('#actions .wait');
+  await page.waitForFunction((t) => projectT.battle.turns > t, JSON.parse(before)[2]);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  assert.equal(await message.isVisible(), false, 'a tablet held sideways has room');
+  assert.deepEqual(errors, []);
+  await page.close();
+
+  const desktop = await openPage(gameUrl, { viewport: { width: 844, height: 390 } });
+  assert.equal(await desktop.page.locator('#upright').isVisible(), false, 'a small desktop window is not a phone');
+  await desktop.page.close();
+});
