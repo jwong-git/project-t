@@ -32,9 +32,14 @@ export function touches(ability, caster, aim, unit) {
   return d <= ability.radius + unit.r && Math.abs(off) <= (ability.angle * Math.PI) / 360 + body;
 }
 
-// Everyone in `foes` that this aim would hit. A single-target shape takes the one nearest to the aim.
+const POINTING_SLACK = 0.35; // metres around a body that still count as pointing at it
+
+// Everyone in `foes` that this aim would hit. A single-target shape hits only the unit pointed at.
 export function targetsOf(ability, caster, aim, foes) {
   const hit = foes.filter((u) => touches(ability, caster, aim, u));
   if (ability.shape !== 'single') return hit;
-  return hit.sort((a, b) => dist(a, aim) - dist(b, aim)).slice(0, 1);
+  return hit
+    .filter((u) => dist(u, aim) <= u.r + POINTING_SLACK)
+    .sort((a, b) => dist(a, aim) - dist(b, aim))
+    .slice(0, 1);
 }

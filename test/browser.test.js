@@ -161,3 +161,93 @@ test('fits a phone screen, and tapping twice moves a hero', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+for (const key of ['h', 'Escape']) {
+  test(`the result screen survives ${key} when Controls was open as the battle ended`, async () => {
+    const { page, errors } = await openPage(gameUrl);
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    await ready(page);
+    // One hero left at 1 HP, so the next enemy hits end the battle while Controls is open.
+    await page.evaluate(() => projectT.battle.units.forEach((u) => {
+      if (u.side === 'hero') u.hp = u === projectT.battle.active ? 1 : 0;
+      else Object.assign(u, { x: projectT.battle.active.x + 1.2 + u.id, y: projectT.battle.active.y });
+    }));
+    await page.evaluate(() => (projectT.view.speed = 1));
+    await page.keyboard.press('5');
+    await page.keyboard.press('h');
+    assert.equal(await visiblePanel(page), 'help');
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.waitForFunction(() => projectT.mode === 'panel');
+    assert.equal(await visiblePanel(page), 'defeat');
+    await page.keyboard.press(key);
+    assert.equal(await visiblePanel(page), 'defeat');
+    await page.click('#retry');
+    await ready(page);
+    await page.keyboard.press('h');
+    assert.equal(await visiblePanel(page), 'help', 'Controls still opens afterwards');
+    await page.keyboard.press(key);
+    assert.equal(await visiblePanel(page), null);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('free aim: a single-target attack needs a click on the enemy, not on empty floor', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const { foe, floor } = await page.evaluate(() => {
+    const { battle, view } = projectT;
+    const u = battle.active;
+    const foe = battle.alive('enemy')[0];
+    Object.assign(foe, { x: u.x + 2.5, y: u.y });
+    Object.assign(view.units[foe.id], { x: foe.x, y: foe.y });
+    return { foe: { x: foe.x, y: foe.y }, floor: { x: u.x + 1, y: u.y + 2 } };
+  });
+  await page.keyboard.press('1');
+  await page.keyboard.press('q');
+  await clickAt(page, floor);
+  assert.equal(await modeOf(page), 'aim', 'empty floor does not use the turn');
+  await clickAt(page, foe);
+  assert.notEqual(await modeOf(page), 'aim', 'a click on the enemy does');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the hint line never covers the arena', async () => {
+  const sizes = [[1100, 580], [1000, 600], [901, 600], [1280, 620], [1280, 760], [1920, 1080], [720, 800], [390, 780]];
+  await Promise.all(sizes.map(async ([width, height]) => {
+    const { page, errors } = await openPage(gameUrl, { viewport: { width, height } });
+    await page.evaluate(() => (projectT.view.speed = 20));
+    for (let index = 0; index < 3; index++) {
+      await page.evaluate((i) => {
+        const party = projectT.createParty();
+        party.cp = 5;
+        party.heroes.forEach((h) => (h.ult = 100));
+        projectT.startBattle(i, party);
+      }, index);
+      await ready(page);
+      // With enemies far away, then with two in range: the longest hints of both kinds.
+      for (const close of [false, true]) {
+        if (close) await page.evaluate(() => {
+          const { battle } = projectT;
+          battle.alive('enemy').slice(0, 2).forEach((f, i) => Object.assign(f, { x: battle.active.x + 1.3, y: battle.active.y - 0.6 + i * 1.2 }));
+        });
+        for (const action of ['1', '2', '3', '4']) {
+          await page.keyboard.press(action);
+          const gap = await page.evaluate(() => {
+            const { bounds } = projectT.battle.world;
+            const bottom = projectT.view.toClient({ x: 0, y: bounds.y + bounds.h }).y;
+            return document.querySelector('.hintbar').getBoundingClientRect().top - bottom;
+          });
+          assert.ok(gap >= 0, `${width}x${height}, battle ${index + 1}, action ${action}: covered by ${-gap}px`);
+          await page.keyboard.press('Escape');
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }));
+});

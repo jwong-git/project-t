@@ -65,11 +65,10 @@ export class View {
     this.canvas.height = Math.round(box.height * this.dpr);
     if (!this.battle) return;
     const { bounds } = this.battle.world;
-    const hintSpace = box.width < 760 ? 100 : 54; // kept free under the arena
     const pad = Math.min(28, box.width * 0.03);
-    this.scale = Math.min((box.width - pad * 2) / bounds.w, (box.height - pad - hintSpace) / bounds.h);
+    this.scale = Math.min((box.width - pad * 2) / bounds.w, (box.height - pad * 2) / bounds.h);
     this.ox = (box.width - bounds.w * this.scale) / 2 - bounds.x * this.scale;
-    this.oy = (box.height - hintSpace + pad - bounds.h * this.scale) / 2 - bounds.y * this.scale;
+    this.oy = (box.height - bounds.h * this.scale) / 2 - bounds.y * this.scale;
     this.#paintGround();
     if (this.reach) this.setReach(this.reach);
   }

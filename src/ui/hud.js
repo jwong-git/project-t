@@ -168,6 +168,7 @@ export class Hud {
 
   // One panel at a time: start, between battles, victory, defeat, help or error.
   panel(name, details) {
+    this.openPanel = name;
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
     $('overlay').hidden = !name;
     document.body.classList.toggle('playing', !name || name === 'help');

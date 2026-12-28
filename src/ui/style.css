@@ -22,11 +22,13 @@ header>b{font-size:18px;font-weight:800}
 #queue .enemy.now{background:var(--red)}#queue .enemy.now span{color:#3a0f06}
 #queue .enemy:not(.now){background:#2d1c1a}
 #queue .mine{border-color:var(--cyan)}#queue .enemy.mine{border-color:var(--red)}
-main{position:relative;overflow:hidden}
+main{display:flex;flex-direction:column;overflow:hidden}
+.stage{position:relative;flex:1;min-height:0}
 #field{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation;cursor:crosshair}
-.hintbar{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 12px;max-width:calc(100% - 16px);width:max-content;pointer-events:none}
-#hint{margin:0;padding:7px 14px;background:#0e1316ee;border-radius:3px}#hint:empty{display:none}
-#aimbar{display:flex;gap:6px;pointer-events:auto}
+/* Below the arena, never on top of it. The height is kept free so the arena does not jump. */
+.hintbar{flex:none;min-height:52px;padding:0 8px 6px;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;align-items:center;gap:4px 12px}
+#hint{margin:0;padding:4px 14px}#hint:empty{display:none}
+#aimbar{display:flex;gap:6px}
 #confirm{background:var(--amber);border-color:var(--amber);color:#1b1403}
 footer{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;padding:10px 12px 12px;border-top:1px solid var(--line)}
 #cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
@@ -59,6 +61,7 @@ footer{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.15fr) minm
 .panel dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:0 0 24px}.panel dt{font-weight:800}.panel dd{margin:0;color:#cdd8d9}
 .panel pre{max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--plate);padding:12px;font:13px var(--num);user-select:text;-webkit-user-select:text}
 @media(max-height:760px){.hero{padding-block:4px 6px}.head .portrait{display:none}#queue li{flex-basis:36px}}
+@media(max-width:1180px){.hintbar{min-height:88px}}
 @media(max-width:900px){
 body{grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr)}
 header{gap:10px;padding:4px 12px}.cp>span:first-child,header>b,#help span{display:none}

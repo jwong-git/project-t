@@ -16,7 +16,6 @@ let reach = null;
 let aiming = null; // { ability, lock, foes, index }
 let pointer = null;
 let touchPoint = null; // on touch screens, the first tap previews and the second confirms
-let helpOpen = false;
 
 const hud = new Hud({ choose, wait: doWait, toggleLock, confirm: confirmAim, cancel, help: toggleHelp, previewDefault });
 
@@ -206,9 +205,9 @@ function cancel() {
 }
 
 function toggleHelp() {
-  if (mode === 'panel' && !helpOpen) return;
-  helpOpen = !helpOpen;
-  hud.panel(helpOpen ? 'help' : null);
+  // Only Controls opens and closes this way. Result screens stay until their button is used.
+  if (hud.openPanel === 'help') hud.panel(null);
+  else if (!hud.openPanel) hud.panel('help');
 }
 
 // ---- Mouse, touch, keyboard ----
@@ -266,7 +265,7 @@ field.addEventListener('contextmenu', (e) => {
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const key = e.key.toLowerCase();
-  if (helpOpen) {
+  if (hud.openPanel === 'help') {
     if (key === 'escape' || key === 'h') toggleHelp();
     return;
   }
