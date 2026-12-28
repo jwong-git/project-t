@@ -862,3 +862,29 @@ test('on a phone, the enemy panel does not cover the acting hero', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('a line attack locks on to and hits an enemy partly behind a round obstacle', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await targetPractice(page, 'line');
+  const foe = await page.evaluate(() => {
+    const { battle, view } = projectT;
+    const hero = battle.active;
+    battle.world.posts.push({ x: hero.x + 1.8, y: hero.y, r: 0.8 });
+    const [a, ...others] = battle.units.filter((u) => u.side === 'enemy');
+    const angle = Math.asin(0.8 / 1.8) - 0.03; // its middle is just hidden
+    Object.assign(a, { x: hero.x + Math.cos(angle) * 4, y: hero.y + Math.sin(angle) * 4 });
+    others.forEach((u, i) => Object.assign(u, { x: 19, y: 1 + i }));
+    for (const u of battle.units) Object.assign(view.units[u.id], { x: u.x, y: u.y });
+    return a.id;
+  });
+  await page.keyboard.press('1');
+  const picture = await page.evaluate(() => ({ targets: projectT.view.aim.targets.map((u) => u.id), blocked: projectT.view.aim.blocked.map((u) => u.id) }));
+  assert.deepEqual(picture, { targets: [foe], blocked: [] });
+  await page.screenshot({ path: process.env.SHOT || undefined });
+  await page.keyboard.press('Enter');
+  assert.ok((await aimState(page)).hurt.includes(foe));
+  assert.deepEqual(errors, []);
+  await page.close();
+});

@@ -1,7 +1,7 @@
 // Battle rules. No drawing here: every action returns a list of events for the screen to play.
-import { createWorld, pathFree, pointFree, pointToSegment, dist, sightClear } from './geometry.js';
+import { createWorld, pathFree, pointFree, pointToSegment, dist, viewOf } from './geometry.js';
 import { reachField } from './pathing.js';
-import { aimAt, targetsOf, touches } from './shapes.js';
+import { aimAt, aimPoints, targetsOf, touches } from './shapes.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
@@ -218,30 +218,41 @@ export class Battle {
     return null;
   }
 
-  // Foes with no obstacle on the straight line to this unit. Nobody else can be hit, by any attack.
-  visibleFoes(unit) {
-    return this.foesOf(unit).filter((foe) => sightClear(this.world, unit, foe));
+  // What this unit sees of each foe, worked out once per foe.
+  sightOf(unit) {
+    const views = new Map();
+    return (foe) => {
+      if (!views.has(foe)) views.set(foe, viewOf(this.world, unit, foe));
+      return views.get(foe);
+    };
   }
 
-  targets(unit, ability, aim, visible = this.visibleFoes(unit)) {
-    return targetsOf(ability, unit, aim, visible);
+  targets(unit, ability, aim, viewOn = this.sightOf(unit)) {
+    return targetsOf(ability, unit, aim, this.foesOf(unit), viewOn);
   }
 
-  // Foes this aim would reach if no obstacle stood in the way.
-  shielded(unit, ability, aim) {
-    const visible = this.visibleFoes(unit);
-    return this.foesOf(unit).filter((foe) => !visible.includes(foe) && touches(ability, unit, aim, foe));
+  // Foes this aim would hit if no obstacle hid them.
+  shielded(unit, ability, aim, viewOn = this.sightOf(unit)) {
+    return this.foesOf(unit).filter((foe) => touches(ability, unit, aim, foe) && !touches(ability, unit, aim, foe, viewOn(foe)));
+  }
+
+  // Where to aim to hit this foe, or null if no aim does. For a foe partly behind an obstacle, that is a part that shows.
+  aimPoint(unit, ability, foe, viewOn = this.sightOf(unit)) {
+    if (!touches(ability, unit, aimAt(ability, unit, foe), foe)) return null;
+    return aimPoints(unit, foe, viewOn(foe)).find((p) => this.targets(unit, ability, aimAt(ability, unit, p), viewOn).includes(foe)) ?? null;
   }
 
   // Foes in range that are safe behind an obstacle.
   inCover(unit, ability) {
-    return this.foesOf(unit).filter((foe) => this.shielded(unit, ability, aimAt(ability, unit, foe)).includes(foe));
+    const viewOn = this.sightOf(unit);
+    return this.foesOf(unit).filter((foe) => touches(ability, unit, aimAt(ability, unit, foe), foe) && !this.aimPoint(unit, ability, foe, viewOn));
   }
 
   // Foes that lock-on can snap to, nearest first.
   lockable(unit, ability) {
+    const viewOn = this.sightOf(unit);
     return this.foesOf(unit)
-      .filter((foe) => this.targets(unit, ability, aimAt(ability, unit, foe)).includes(foe))
+      .filter((foe) => this.aimPoint(unit, ability, foe, viewOn))
       .sort((a, b) => dist(unit, a) - dist(unit, b));
   }
 

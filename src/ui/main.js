@@ -188,7 +188,7 @@ function aimPicture(unit, ability, aim) {
 function updateAim() {
   const unit = battle.active;
   const { ability, foes, lock, index } = aiming;
-  const point = lock ? foes[index] : pointer || { x: unit.x + 3, y: unit.y };
+  const point = lock ? battle.aimPoint(unit, ability, foes[index]) : pointer || { x: unit.x + 3, y: unit.y };
   aiming.point = { x: point.x, y: point.y };
   const aim = aimAt(ability, unit, point);
   const targets = battle.targets(unit, ability, aim);

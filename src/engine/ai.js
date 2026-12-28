@@ -1,6 +1,6 @@
 // Simple AI: find the spot and action worth the most damage for the time it costs.
-import { dist, sightClear } from './geometry.js';
-import { aimAt } from './shapes.js';
+import { dist } from './geometry.js';
+import { aimAt, touches } from './shapes.js';
 import { trimPath } from './pathing.js';
 
 const KO_BONUS = 120;
@@ -8,19 +8,19 @@ const KO_BONUS = 120;
 function bestAttackFrom(battle, unit, spot, abilities, foes) {
   let best = null;
   const caster = { ...unit, x: spot.x, y: spot.y };
-  const visible = foes.filter((foe) => sightClear(battle.world, caster, foe));
+  const viewOn = battle.sightOf(caster);
   for (const ability of abilities) {
-    for (const foe of visible) {
-      const aim = aimAt(ability, caster, foe);
-      const targets = battle.targets(caster, ability, aim, visible);
-      if (!targets.includes(foe)) continue;
+    for (const foe of foes) {
+      const point = battle.aimPoint(caster, ability, foe, viewOn);
+      if (!point) continue;
+      const targets = battle.targets(caster, ability, aimAt(ability, caster, point), viewOn);
       let value = 0;
       for (const t of targets) {
         const damage = battle.expectedDamage(unit, ability, t);
         value += Math.min(damage, t.hp) + (damage >= t.hp ? KO_BONUS : 0);
       }
       value *= 100 / ability.delay;
-      if (!best || value > best.value) best = { value, ability, point: { x: foe.x, y: foe.y } };
+      if (!best || value > best.value) best = { value, ability, point };
     }
   }
   return best;
@@ -50,9 +50,12 @@ export function planTurn(battle) {
   // Nobody to hit: walk to the nearest spot with a clear basic attack, around any cover.
   // If no such spot can be reached, get as close to a foe as possible.
   const far = battle.reach(1e6);
-  const { range } = unit.abilities[0];
   const gap = (cell) => Math.min(...foes.map((f) => dist(f, cell) - f.r - unit.r));
-  const canAttack = (cell) => foes.some((f) => dist(f, cell) <= range + f.r + unit.r && sightClear(battle.world, cell, f));
+  const canAttack = (cell) => {
+    const caster = { ...unit, x: cell.x, y: cell.y };
+    const viewOn = battle.sightOf(caster);
+    return foes.some((f) => touches(unit.abilities[0], caster, f, f) && touches(unit.abilities[0], caster, f, f, viewOn(f)));
+  };
   const cells = [...far.cells].sort((x, y) => x.cost - y.cost);
   let goal = cells.find(canAttack);
   if (!goal) for (const cell of cells) if (!goal || gap(cell) < gap(goal)) goal = cell;
@@ -74,7 +77,8 @@ export function planRandomTurn(battle, rng) {
   const options = [];
   for (const ability of usable(battle, unit)) {
     for (const foe of battle.foesOf(unit)) {
-      if (battle.targets(caster, ability, aimAt(ability, caster, foe)).length) options.push({ abilityId: ability.id, point: { x: foe.x, y: foe.y } });
+      const point = battle.aimPoint(caster, ability, foe);
+      if (point) options.push({ abilityId: ability.id, point });
     }
   }
   return options.length ? { ...plan, ...rng.pick(options) } : plan;

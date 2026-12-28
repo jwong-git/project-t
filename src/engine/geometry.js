@@ -82,13 +82,7 @@ export function pathFree(world, blockers, a, b, r) {
   return !world.posts.some(hitsRound) && !blockers.some(hitsRound);
 }
 
-// Can an attack travel straight from a to b? Obstacles and arena walls stop it; units do not.
-export function sightClear(world, a, b) {
-  if (world.posts.some((p) => pointToSegment(p.x, p.y, a.x, a.y, b.x, b.y) < p.r)) return false;
-  return !world.walls.some((w) => segmentToSegment(a.x, a.y, b.x, b.y, ...w) < EPS);
-}
-
-// How far a ray from `from` travels before it meets a wall or a post.
+// How far an attack from `from` travels before an obstacle or an arena wall stops it. Units do not.
 function rayLength(world, from, angle) {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
@@ -108,6 +102,41 @@ function rayLength(world, from, angle) {
     if (gap > 0 && along > 0) best = Math.min(best, along - Math.sqrt(gap));
   }
   return best;
+}
+
+// How well `unit` can be seen from `from`. `clear`: nothing is near the line between them.
+// Otherwise `angles` holds directions that cross its body, close together and right beside every edge,
+// and `sight(angle)` tells how far an attack gets in that direction.
+export function viewOf(world, from, unit) {
+  const clear =
+    !world.posts.some((p) => pointToSegment(p.x, p.y, from.x, from.y, unit.x, unit.y) < p.r + unit.r) &&
+    !world.walls.some((w) => segmentToSegment(from.x, from.y, unit.x, unit.y, ...w) < unit.r);
+  if (clear) return { clear };
+  const middle = Math.atan2(unit.y - from.y, unit.x - from.x);
+  const half = Math.asin(Math.min(1, unit.r / dist(from, unit)));
+  const offs = Array.from({ length: 41 }, (_, i) => (half * (i - 20)) / 20.001);
+  const beside = (angle) => {
+    const off = Math.atan2(Math.sin(angle - middle), Math.cos(angle - middle));
+    for (const o of [off - 1e-4, off + 1e-4]) if (Math.abs(o) < half) offs.push(o);
+  };
+  for (const [x, y] of world.walls) beside(Math.atan2(y - from.y, x - from.x));
+  for (const p of world.posts) {
+    const edge = Math.asin(Math.min(1, p.r / dist(p, from)));
+    const to = Math.atan2(p.y - from.y, p.x - from.x);
+    beside(to - edge);
+    beside(to + edge);
+  }
+  return { clear, angles: offs.sort((a, b) => a - b).map((o) => middle + o), sight: (angle) => rayLength(world, from, angle) };
+}
+
+// Where a ray from `from` enters and leaves a circle, as distances, or null if it misses.
+export function throughCircle(from, angle, c, r) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const along = (c.x - from.x) * dx + (c.y - from.y) * dy;
+  const gap = r * r - ((c.x - from.x) * dy - (c.y - from.y) * dx) ** 2;
+  if (gap < 0 || along + Math.sqrt(gap) < 0) return null;
+  return [Math.max(0, along - Math.sqrt(gap)), along + Math.sqrt(gap)];
 }
 
 // Outline of everything an attack from this spot can reach, before its own range and shape.

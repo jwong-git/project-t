@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { data } from '../src/data/index.js';
 import { planTurn, runPlan } from '../src/engine/ai.js';
 import { Battle, baseDamage, createParty, restParty, speedFactor } from '../src/engine/battle.js';
-import { createWorld, dist, insidePolygon, pointFree, sightClear, sightOutline } from '../src/engine/geometry.js';
+import { createWorld, dist, insidePolygon, pointFree, sightOutline, viewOf } from '../src/engine/geometry.js';
 import { reachField } from '../src/engine/pathing.js';
 import { createRng } from '../src/engine/rng.js';
 import { aimAt, touches } from '../src/engine/shapes.js';
@@ -199,7 +199,8 @@ test('shapes: what each one touches', () => {
   assert.ok(!touches(circle, me, aim, at(5.5, 0)));
   const line = { shape: 'line', length: 5, width: 1 };
   const right = aimAt(line, me, { x: 1, y: 0 });
-  assert.ok(touches(line, me, right, at(5.4, 0.9)));
+  assert.ok(touches(line, me, right, at(5.4, 0.6)));
+  assert.ok(!touches(line, me, right, at(5.4, 0.9)), 'just past the corner');
   assert.ok(!touches(line, me, right, at(3, 1)));
   assert.ok(!touches(line, me, right, at(-1, 0)));
   const fan = { shape: 'fan', radius: 3, angle: 90 };
@@ -250,11 +251,18 @@ test('obstacles block every kind of attack, for both sides', () => {
   for (const a of foe.abilities) assert.equal(b.act(a.id, heroes[0]), null, a.name);
 });
 
-test('cover: a clear line around the corner works, units do not block, and walls do', () => {
+const sees = (world, from, to) => {
+  const view = viewOf(world, { ...from, r: 0.45 }, { ...to, r: 0.45 });
+  return touches({ shape: 'single', range: 99 }, { ...from, r: 0.45 }, {}, { ...to, r: 0.45 }, view);
+};
+
+test('cover: only a fully hidden unit is safe, units do not block, and walls do', () => {
+  const { world } = newBattle();
+  assert.ok(!sees(world, { x: 8, y: 3 }, { x: 11, y: 3 }));
+  assert.ok(sees(world, { x: 8, y: 1.2 }, { x: 11, y: 1.2 }));
+  assert.ok(!sees(world, { x: 12.8, y: 4.6 }, { x: 16, y: 4.6 }), 'round posts block too');
+  assert.ok(sees(world, { x: 8, y: 1.2 }, { x: 11, y: 2 }), 'its middle is hidden, its edge is not');
   const b = newBattle();
-  assert.ok(!sightClear(b.world, { x: 8, y: 3 }, { x: 11, y: 3 }));
-  assert.ok(sightClear(b.world, { x: 8, y: 1.2 }, { x: 11, y: 1.2 }));
-  assert.ok(!sightClear(b.world, { x: 12.8, y: 4.6 }, { x: 16, y: 4.6 }), 'round posts block too');
   const u = giveTurn(b, 'long');
   const [front, back] = b.alive('enemy');
   place(u, 2, 6);
@@ -262,29 +270,113 @@ test('cover: a clear line around the corner works, units do not block, and walls
   place(back, 7, 6);
   assert.deepEqual(b.lockable(u, u.abilities[0]), [front, back]);
   // Battle 2 has a notch in its top wall: no shooting across it.
-  assert.ok(!sightClear(newBattle(1).world, { x: 12, y: 1 }, { x: 18, y: 1 }));
+  assert.ok(!sees(newBattle(1).world, { x: 12, y: 1 }, { x: 18, y: 1 }));
 });
 
-test('cover: the drawn outline agrees with the rule', () => {
+// A unit past the edge of a round obstacle: its middle is hidden, part of its body is not.
+const SHAPES = {
+  single: { shape: 'single', range: 7, stat: 'ATK', power: 100, delay: 100 },
+  circle: { shape: 'circle', range: 7, radius: 1.8, stat: 'ATK', power: 100, delay: 100 },
+  line: { shape: 'line', length: 9, width: 1.2, stat: 'ATK', power: 100, delay: 100 },
+  fan: { shape: 'fan', radius: 7, angle: 60, stat: 'ATK', power: 100, delay: 100 },
+};
+for (const attacker of ['long', 'shooter']) {
+  test(`cover: a ${attacker} hits a unit partly behind an obstacle with every shape, but not a hidden one`, () => {
+    for (const [name, shape] of Object.entries(SHAPES)) {
+      const b = newBattle();
+      const u = giveTurn(b, attacker);
+      const target = b.foesOf(u)[0];
+      for (const other of b.foesOf(u).slice(1)) other.hp = 0;
+      u.abilities = [{ ...shape, id: 'x', name }];
+      const [post] = b.world.posts;
+      place(u, post.x - post.r - 2, post.y);
+      // The edge of the obstacle's shadow, 3 m behind the attacker's side of it.
+      const edge = Math.asin(post.r / (post.r + 2));
+      const at = (angle) => place(target, u.x + Math.cos(angle) * 5, u.y + Math.sin(angle) * 5);
+      at(edge - 0.02);
+      assert.ok(!viewOf(b.world, u, target).clear);
+      assert.deepEqual(b.lockable(u, u.abilities[0]), [target], name);
+      assert.equal(b.inCover(u, u.abilities[0]).length, 0, name);
+      const point = b.aimPoint(u, u.abilities[0], target);
+      const hp = target.hp;
+      assert.ok(b.act('x', point), `${name}: the lock-on aim is a real attack`);
+      assert.ok(target.hp < hp, name);
+      giveTurn(b, attacker);
+      at(edge - 0.12);
+      assert.deepEqual(b.inCover(u, u.abilities[0]), [target], `${name}: hidden`);
+      assert.equal(b.act('x', target), null, name);
+    }
+  });
+}
+
+test('cover: a narrow line misses a visible part that lies outside it', () => {
+  const b = newBattle();
+  const u = giveTurn(b, 'long');
+  const target = b.foesOf(u)[0];
+  const [post] = b.world.posts;
+  place(u, post.x - post.r - 2, post.y);
+  const angle = Math.asin(post.r / (post.r + 2)) - 0.02;
+  place(target, u.x + Math.cos(angle) * 5, u.y + Math.sin(angle) * 5);
+  const line = { shape: 'line', length: 9, width: 0.2 };
+  const straight = aimAt(line, u, { x: u.x + Math.cos(angle - 0.06), y: u.y + Math.sin(angle - 0.06) });
+  assert.equal(b.targets(u, line, straight).length, 0);
+  assert.ok(b.shielded(u, line, straight).includes(target));
+  assert.ok(b.targets(u, line, aimAt(line, u, b.aimPoint(u, line, target))).includes(target));
+});
+
+// Compares the rule with a fine grid of points on the body, inside the coloured area: the shape, cut to what the attacker sees.
+test('what the screen colours and what gets hit always agree, for all four shapes', () => {
+  const r = 0.45;
+  const inShape = (a, from, aim, p) => {
+    const d = dist(from, p);
+    if (a.shape === 'single') return true;
+    if (a.shape === 'circle') return dist(aim, p) <= a.radius;
+    const off = Math.atan2(p.y - from.y, p.x - from.x) - aim.angle;
+    if (a.shape === 'line') return d * Math.cos(off) >= 0 && d * Math.cos(off) <= a.length && Math.abs(d * Math.sin(off)) <= a.width / 2;
+    return d <= a.radius && Math.cos(off) >= Math.cos((a.angle * Math.PI) / 360);
+  };
+  let partly = 0;
   for (const index of data.battles.keys()) {
     const { world } = newBattle(index);
     const { bounds } = world;
     const rng = createRng(index + 9);
     const spot = () => {
       for (;;) {
-        const p = { x: bounds.x + rng.next() * bounds.w, y: bounds.y + rng.next() * bounds.h };
-        if (pointFree(world, [], p.x, p.y, 0.45)) return p;
+        const p = { x: bounds.x + rng.next() * bounds.w, y: bounds.y + rng.next() * bounds.h, r };
+        if (pointFree(world, [], p.x, p.y, r)) return p;
       }
     };
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 25; i++) {
       const from = spot();
       const outline = sightOutline(world, from).map((p) => [p.x, p.y]);
-      for (let k = 0; k < 25; k++) {
+      for (let k = 0; k < 12; k++) {
         const to = spot();
-        assert.equal(insidePolygon(outline, to.x, to.y), sightClear(world, from, to), JSON.stringify({ index, from, to }));
+        if (dist(from, to) < 2 * r) continue;
+        const view = viewOf(world, from, to);
+        for (const a of Object.values(SHAPES)) {
+          if (a.shape === 'single' && dist(from, to) > a.range + 2 * r) continue;
+          const aim = aimAt(a, from, { x: to.x + (rng.next() - 0.5) * 3, y: to.y + (rng.next() - 0.5) * 3 });
+          let coloured = 0;
+          let total = 0;
+          for (let x = -r; x <= r; x += 0.03) {
+            for (let y = -r; y <= r; y += 0.03) {
+              if (Math.hypot(x, y) > r) continue;
+              const p = { x: to.x + x, y: to.y + y };
+              total++;
+              if (inShape(a, from, aim, p) && insidePolygon(outline, p.x, p.y)) coloured++;
+            }
+          }
+          const hit = touches(a, from, aim, to, view);
+          const where = JSON.stringify({ index, shape: a.shape, from, to, aim, coloured, total });
+          // One or two grid points can be rounding, and a sliver can fall between them.
+          if (coloured > 2) assert.ok(hit, where);
+          if (hit && !coloured) assert.ok(!touches(a, from, aim, { ...to, r: r - 0.06 }, viewOf(world, from, { ...to, r: r - 0.06 })), where);
+          if (coloured && coloured < total) partly++;
+        }
       }
     }
   }
+  assert.ok(partly > 100, `${partly} partly covered bodies checked`);
 });
 
 test('AI: walks around cover to attack instead of waiting behind it', () => {

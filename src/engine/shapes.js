@@ -1,7 +1,10 @@
-// The four attack shapes. A unit is hit when the shape touches its body.
-import { dist } from './geometry.js';
+// The four attack shapes. A unit is hit when some of its body is inside the shape and visible from the attacker.
+// That is the area the screen colours.
+import { dist, throughCircle } from './geometry.js';
 
-const HALF_PI = Math.PI / 2;
+const EPS = 1e-6;
+const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
+const turnBetween = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // Turns a pointed-at spot into a legal aim for this ability.
 export function aimAt(ability, caster, point) {
@@ -17,29 +20,81 @@ export function aimAt(ability, caster, point) {
   return { x: caster.x + dx, y: caster.y + dy, angle: Math.atan2(dy, dx) };
 }
 
-export function touches(ability, caster, aim, unit) {
-  const d = dist(caster, unit);
-  if (ability.shape === 'single') return d <= ability.range + caster.r + unit.r;
-  if (ability.shape === 'circle') return dist(aim, unit) <= ability.radius + unit.r;
-  const turn = Math.atan2(unit.y - caster.y, unit.x - caster.x) - aim.angle;
-  const off = Math.atan2(Math.sin(turn), Math.cos(turn));
-  if (ability.shape === 'line') {
-    const forward = d * Math.cos(off);
-    const sideways = Math.abs(d * Math.sin(off));
-    return forward > 0 && forward <= ability.length + unit.r && sideways <= ability.width / 2 + unit.r;
+// The point of an area shape closest to `p`.
+function closestPoint(ability, caster, aim, p) {
+  if (ability.shape === 'circle') {
+    const d = dist(aim, p);
+    const s = d > ability.radius ? ability.radius / d : 1;
+    return { x: aim.x + (p.x - aim.x) * s, y: aim.y + (p.y - aim.y) * s };
   }
-  const body = d <= unit.r ? Math.PI : Math.min(HALF_PI, Math.asin(Math.min(1, unit.r / d)));
-  return d <= ability.radius + unit.r && Math.abs(off) <= (ability.angle * Math.PI) / 360 + body;
+  const d = dist(caster, p);
+  const off = turnBetween(Math.atan2(p.y - caster.y, p.x - caster.x), aim.angle);
+  const place = (angle, forward, sideways = 0) => ({
+    x: caster.x + Math.cos(angle) * forward - Math.sin(angle) * sideways,
+    y: caster.y + Math.sin(angle) * forward + Math.cos(angle) * sideways,
+  });
+  if (ability.shape === 'line') {
+    const w = ability.width / 2;
+    return place(aim.angle, clamp(d * Math.cos(off), 0, ability.length), clamp(d * Math.sin(off), -w, w));
+  }
+  const half = (ability.angle * Math.PI) / 360;
+  if (Math.abs(off) <= half) return place(aim.angle + off, Math.min(d, ability.radius));
+  const edge = Math.sign(off) * half;
+  return place(aim.angle + edge, clamp(d * Math.cos(off - edge), 0, ability.radius));
+}
+
+// The stretch of a ray from the caster that lies inside the shape, as distances, or null.
+function stretch(ability, caster, aim, angle) {
+  if (ability.shape === 'single') return [0, Infinity];
+  if (ability.shape === 'circle') return throughCircle(caster, angle, aim, ability.radius);
+  const off = Math.abs(turnBetween(angle, aim.angle));
+  if (ability.shape === 'fan') return off <= (ability.angle * Math.PI) / 360 + EPS ? [0, ability.radius] : null;
+  if (Math.cos(off) <= 0) return null;
+  return [0, Math.min(ability.length / Math.cos(off), ability.width / 2 / Math.max(EPS, Math.sin(off)))];
+}
+
+// Whether the shape reaches the unit's body. With a `view` of the unit, only what the caster sees of it counts.
+export function touches(ability, caster, aim, unit, view = { clear: true }) {
+  let closest = unit;
+  if (ability.shape === 'single') {
+    if (dist(caster, unit) > ability.range + caster.r + unit.r) return false;
+  } else {
+    closest = closestPoint(ability, caster, aim, unit);
+    if (dist(closest, unit) > unit.r) return false;
+  }
+  if (view.clear) return true;
+  const shows = (angle) => {
+    const body = throughCircle(caster, angle, unit, unit.r);
+    const area = body && stretch(ability, caster, aim, angle);
+    return Boolean(area) && Math.max(body[0], area[0]) <= Math.min(body[1], area[1], view.sight(angle)) + EPS;
+  };
+  return shows(Math.atan2(closest.y - caster.y, closest.x - caster.x)) || view.angles.some(shows);
+}
+
+// Points on a unit worth aiming at: its centre, then the middle of what shows of it, then every other visible part.
+export function aimPoints(caster, unit, view) {
+  const centre = { x: unit.x, y: unit.y };
+  if (view.clear) return [centre];
+  const seen = [];
+  for (const angle of view.angles) {
+    const body = throughCircle(caster, angle, unit, unit.r);
+    if (!body) continue;
+    const end = Math.min(body[1], view.sight(angle));
+    if (end < body[0]) continue;
+    const d = (body[0] + end) / 2;
+    seen.push({ x: caster.x + Math.cos(angle) * d, y: caster.y + Math.sin(angle) * d });
+  }
+  return seen.length ? [centre, seen[seen.length >> 1], ...seen] : [];
 }
 
 const POINTING_SLACK = 0.35; // metres around a body that still count as pointing at it
 
 // Everyone in `foes` that this aim would hit. A single-target shape hits only the unit pointed at.
-export function targetsOf(ability, caster, aim, foes) {
-  const hit = foes.filter((u) => touches(ability, caster, aim, u));
-  if (ability.shape !== 'single') return hit;
-  return hit
-    .filter((u) => dist(u, aim) <= u.r + POINTING_SLACK)
+// `viewOn(foe)` tells what the caster sees of each foe.
+export function targetsOf(ability, caster, aim, foes, viewOn) {
+  if (ability.shape !== 'single') return foes.filter((u) => touches(ability, caster, aim, u, viewOn(u)));
+  return foes
+    .filter((u) => dist(u, aim) <= u.r + POINTING_SLACK && touches(ability, caster, aim, u, viewOn(u)))
     .sort((a, b) => dist(a, aim) - dist(b, aim))
     .slice(0, 1);
 }
