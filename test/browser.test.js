@@ -309,7 +309,7 @@ test('hero cards show no name, but screen readers and the stats popup still have
     await page.setViewportSize({ width, height });
     const cards = await page.evaluate(() => [...document.querySelectorAll('#cards .hero')].map((card) => {
       const { name } = projectT.battle.units[card.dataset.id];
-      const parts = [card, ...card.querySelectorAll('.bar')];
+      const parts = [card, ...card.querySelectorAll('.num')];
       return {
         visible: card.innerText.includes(name),
         label: card.getAttribute('aria-label').startsWith(`${name}: `),
@@ -340,7 +340,7 @@ test('a damage boost glows in the arena and shows its icon on the card and in th
   const shown = () => page.evaluate((n) => ({
     left: projectT.battle.units[n].buff,
     arena: projectT.view.units[n].buff,
-    card: Number(document.querySelector(`#cards [data-id="${n}"] .tag`).textContent),
+    card: Number(document.querySelector(`#cards [data-id="${n}"] .pins`).textContent),
   }), id);
   await clickAt(page, spot);
   await ready(page);

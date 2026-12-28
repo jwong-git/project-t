@@ -32,6 +32,25 @@ function svg(tag, attributes) {
   return node;
 }
 
+// Combat Points: a sword lying flat, cut in half along its length like the stat icons. The blade has one part per point.
+function cpSword(filled, max) {
+  const sword = svg('svg', { viewBox: '0 0 240 28' });
+  const part = (cls, points) => {
+    for (const [half, side] of [['solid', 1], ['soft', -1]]) {
+      sword.append(svg('polygon', { class: `${cls} ${half}`, points: points.map(([x, y]) => `${x.toFixed(1)},${14 - side * y}`).join(' ') }));
+    }
+  };
+  part('hilt', [[0, 0.8], [5, 6], [10, 3.4], [25, 3.4], [25, 13], [31, 13], [34, 9], [34, 0.8]]);
+  const start = 38;
+  const w = (240 - start) / max;
+  for (let i = 0; i < max; i++) {
+    const x = start + i * w;
+    const end = i === max - 1 ? [[x + w / 2, 9], [x + w, 0.8]] : [[x + w - 3, 9], [x + w + 3, 0.8]];
+    part(i < filled ? 'on' : 'off', [[i ? x + 6 : x, 0.8], [x, 9], ...end]);
+  }
+  return sword;
+}
+
 const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 
 function ultRing() {
@@ -122,17 +141,17 @@ export class Hud {
     const gauge = el('div', 'gauge');
     gauge.append(ultRing(), portrait(u.stats, 96), el('span', 'tag'), el('span', 'ultn'));
     card.append(gauge);
-    for (const [key, label] of [['hp', 'HP'], ['mp', 'MP']]) {
-      const row = el('div', `bar ${key}`);
-      const track = el('span', 'track');
-      track.append(el('i'));
-      const name = el('span', 'k', label);
-      name.prepend(statIcon(label));
-      const value = el('span', 'v');
-      value.append(el('span', 'n'), el('small', '', `/${u.stats[label]}`));
-      row.append(name, track, value);
-      card.append(row);
-    }
+    // One bar for both: HP is the top half with its number above, MP the bottom half with its number below.
+    const vitals = el('div', 'vitals');
+    const track = el('div', 'track');
+    const [hp, mp] = ['hp', 'mp'].map((key) => {
+      track.append(el('i', key));
+      const row = el('div', `num ${key}`);
+      row.append(statIcon(key.toUpperCase()), el('span'));
+      return row;
+    });
+    vitals.append(hp, track, mp);
+    card.append(vitals, el('div', 'pins'));
     // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
     card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id, true));
     card.addEventListener('pointerleave', () => this.#peek(null));
@@ -252,13 +271,20 @@ export class Hud {
       card.classList.toggle('active', battle.activeId === u.id && !battle.result);
       card.classList.toggle('ko', s.hp <= 0);
       const tag = card.querySelector('.tag');
-      tag.replaceChildren(...(s.hp <= 0 ? ['KO'] : s.buff > 0 ? [effectIcon('buff'), String(s.buff)] : []));
-      tag.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';
+      tag.textContent = s.hp <= 0 ? 'KO' : '';
+      // Buffs are pinned on the top edge of the card, each with its turns left.
+      const pins = card.querySelector('.pins');
+      pins.replaceChildren();
+      pins.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';
+      if (pins.title) {
+        const pin = el('span', 'pin');
+        pin.append(effectIcon('buff'), el('b', '', s.buff));
+        pins.append(pin);
+      }
       const full = { hp: u.stats.HP, mp: u.stats.MP };
       for (const key of ['hp', 'mp']) {
-        const row = card.querySelector(`.${key}`);
-        row.querySelector('i').style.width = `${(100 * s[key]) / full[key]}%`;
-        row.querySelector('.n').textContent = Math.floor(s[key]);
+        card.querySelector(`.track .${key}`).style.width = `${(100 * s[key]) / full[key]}%`;
+        card.querySelector(`.num.${key} span`).textContent = Math.floor(s[key]);
       }
       const ult = this.#ultPercent(u.id);
       const gauge = card.querySelector('.gauge');
@@ -267,11 +293,11 @@ export class Hud {
       gauge.querySelector('.ultn').textContent = ult >= 100 ? 'ULT' : `${ult}%`;
       gauge.title = ult >= 100 ? 'Ultimate ready' : `Ultimate gauge ${ult}%`;
       // The card shows no name, so screen readers get it here. Everyone else finds it in the stats popup.
-      const state = s.hp <= 0 ? 'KO' : [`HP ${Math.floor(s.hp)} of ${full.hp}`, `MP ${Math.floor(s.mp)} of ${full.mp}`, gauge.title, tag.title].filter(Boolean).join(', ');
+      const state = s.hp <= 0 ? 'KO' : [`HP ${Math.floor(s.hp)} of ${full.hp}`, `MP ${Math.floor(s.mp)} of ${full.mp}`, gauge.title, pins.title].filter(Boolean).join(', ');
       card.setAttribute('aria-label', `${u.name}: ${state}`);
     }
     const max = battle.rules.cp.max;
-    $('cp').replaceChildren(...Array.from({ length: max }, (_, i) => el('i', i < shown.cp ? 'on' : '')));
+    $('cp').replaceChildren(cpSword(shown.cp, max));
     $('cpn').textContent = `${shown.cp}/${max}`;
     this.#stats();
   }
