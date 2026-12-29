@@ -1,6 +1,7 @@
 // Everything on top of the battlefield: the cards, the turn order, the party, hints and panels. It also works out where
 // the battlefield may use the screen. Texts and numbers come from our own data files.
 import { faceOf } from './figures.js';
+import { swordHtml } from './sword.js';
 import { EFFECTS, STATS, effectIcon, signHtml, statIcon } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -19,31 +20,13 @@ function el(tag, className, text) {
   return node;
 }
 
+const QUEUE = 8; // how many turns after this one the turn order shows
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 function svg(tag, attributes) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
   return node;
-}
-
-// Combat Points: a sword lying flat, cut in half along its length like the stat icons. The blade has one part per point.
-function cpSword(filled, max) {
-  const sword = svg('svg', { viewBox: '0 0 240 28' });
-  const part = (cls, points) => {
-    for (const [half, side] of [['solid', 1], ['soft', -1]]) {
-      sword.append(svg('polygon', { class: `${cls} ${half}`, points: points.map(([x, y]) => `${x.toFixed(1)},${14 - side * y}`).join(' ') }));
-    }
-  };
-  part('hilt', [[0, 0.8], [5, 6], [10, 3.4], [25, 3.4], [25, 13], [31, 13], [34, 9], [34, 0.8]]);
-  const start = 38;
-  const w = (240 - start) / max;
-  for (let i = 0; i < max; i++) {
-    const x = start + i * w;
-    const end = i === max - 1 ? [[x + w / 2, 9], [x + w, 0.8]] : [[x + w - 3, 9], [x + w + 3, 0.8]];
-    part(i < filled ? 'on' : 'off', [[i ? x + 6 : x, 0.8], [x, 9], ...end]);
-  }
-  return sword;
 }
 
 const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
@@ -86,33 +69,44 @@ export class Hud {
   }
 
   // Sorts out the screen. Returns what the battlefield needs, see View.layout().
+  // Wide: the turn order in a column on the left, the party at the bottom right with the Combat Points above it, the hint at
+  // the bottom left. Phone: the turn order in a row on top, everything else stacked below the field.
   layout() {
     const [w, h] = [innerWidth, innerHeight];
     const phone = w < 700;
-    const narrow = !phone && w < 1080; // the bar at the bottom goes above the party, because it does not fit beside it
+    const narrow = !phone && w < 1080; // the hint goes above the party, because it does not fit beside it
+    const stack = w < 1000; // the hand lies below the character, because it does not fit beside them
     this.phone = phone;
-    for (const [name, on] of Object.entries({ phone, narrow, mid: !phone && w < 1250, unzoomed: !this.zoom })) document.body.classList.toggle(name, on);
-    const cards = $('cards').offsetHeight + $('cp').offsetHeight + 7; // the party, with the Combat Points above it
-    document.body.style.setProperty('--cptop', `${$('cards').offsetHeight + (phone ? 13 : 17)}px`);
-    document.body.style.setProperty('--cardtop', `${cards + (phone ? 12 : 18)}px`);
-    const top = phone ? 80 : 96;
-    // Below the field: the party, and the bar while someone aims, or the round buttons when the zoom is off.
-    const low = phone ? cards + 12 + 122 : narrow ? cards + 18 + (this.zoom ? 78 : 92) : cards + (w < 1250 ? 56 : 42);
-    const safe = { x: phone ? 6 : 18, y: top, w: w - (phone ? 12 : 36), h: Math.max(80, h - top - low) };
-    // In close-up: the free part between the top row and the hint. The cards get a size that fits, so none can leave the screen.
-    const t = phone ? 76 : 82;
-    const b = phone || narrow ? h - cards - 58 : h - cards - 16;
+    for (const [name, on] of Object.entries({ phone, narrow, stack, mid: !phone && w < 1250, unzoomed: !this.zoom })) document.body.classList.toggle(name, on);
+    const party = $('cards').offsetHeight;
+    const cards = party + $('cp').offsetHeight + 7;
+    const css = { '--cptop': party + (phone ? 12 : 17), '--cardtop': cards + 12, '--partyw': $('cards').offsetWidth + 36, '--cpw': $('cp').offsetWidth + 44 };
+    for (const [name, value] of Object.entries(css)) document.body.style.setProperty(name, `${value}px`);
+    const left = phone ? 0 : $('queue').offsetWidth + 34;
+    let safe;
+    if (phone) safe = { x: 6, y: 80, w: w - 12, h: h - 80 - cards - 12 - 122 };
+    else {
+      const low = cards + 22 + (narrow ? 26 : 0) + (this.zoom ? 0 : 84);
+      const row = Math.max(32, Math.min(42, h * 0.054)) + 5;
+      safe = { x: 14, y: 14, w: w - 28, h: h - 14 - low, left: { to: left, below: 10 + (QUEUE + 1) * row + 14 } };
+    }
+    safe.h = Math.max(80, safe.h);
+    // In close-up: the free part above the party. The cards get a size that fits, so none can leave the screen.
+    const t = phone ? 76 : 16;
+    const b = phone ? h - cards - 58 : h - cards - (narrow ? 34 : 22);
     const H = Math.max(120, b - t);
-    // Beside the character: the cards on one side, the tiles on the other. A narrow window gets a smaller character.
-    const gap = narrow && w < 1000 ? 78 : 118;
-    const tile = narrow && w < 1000 ? 156 : 180;
-    const x = Math.min(w * 0.7, w - gap - tile - 12); // from the edge on the side of the cards; the tiles need the other side
-    const cw = phone ? Math.min(92, (w - 20) / 4) : Math.min(158, (x - gap - 22) / 4.05, H / 2);
-    const room = H - cw * 1.4 - 58; // above the cards on a phone
-    const near = phone
-      ? { x: w / 2, y: t + room * 0.52, scale: Math.max(24, Math.min(74, room / 2.1)) }
-      : { x: this.side > 0 ? w - x : x, y: (t + b) / 2, scale: Math.min(narrow && w < 1000 ? 88 : 136, H / 3.4) };
-    this.place = { w, h, cards, safe, near, cw, gap, tile, bottom: b, turned: phone };
+    const room = w - left - (phone ? 0 : 14);
+    const gap = 90; // from the middle of the character to the cards
+    const tile = 166;
+    const beside = gap + tile + 18; // what the character and the tiles need
+    const cw = stack ? Math.min(phone ? 92 : 108, (room - 20) / 4) : Math.min(158, (room - beside - gap - 16) / 4.05, H / 2.4);
+    const above = H - cw * 1.4 - 58; // above the hand, when it lies below the character
+    const x = beside + Math.max(0, room - beside - gap - 16 - 4.05 * cw) / 2;
+    const near = stack
+      ? { x: left + room / 2, y: t + above * 0.52, scale: Math.max(24, Math.min(phone ? 74 : 100, above / 2.1)) }
+      : { x: left + (this.side > 0 ? x : room - x), y: (t + b) / 2, scale: Math.min(116, H / 3.4) };
+    const hand = phone ? { x: 7, w: w - 14 } : { x: left + (room - Math.min(room, 4.2 * cw)) / 2, w: Math.min(room, 4.2 * cw) };
+    this.place = { w, h, cards, safe, near, cw, gap, tile, stack, hand, bottom: b, turned: phone };
     return this.place;
   }
 
@@ -135,8 +129,7 @@ export class Hud {
       row.append(statIcon(key.toUpperCase()), el('span'));
       return row;
     });
-    mp.firstChild.after(el('div', 'pins')); // the buffs, in the place Jerry settled in v0.0.11
-    vitals.append(hp, track, mp);
+    vitals.append(hp, track, mp, el('div', 'pins'));
     card.append(vitals);
     // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
     card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id, true));
@@ -258,8 +251,9 @@ export class Hud {
     for (const dx of [0, -0.5, 0.5]) for (const y of [box.y - box.h - away - h, box.y + box.h + away + 16]) spots.push([box.x - w / 2 + dx * w, y]);
     const others = [{ ...box, weight: 6 }, ...avoid, ...this.covers().map((c) => ({ x: (c.left + c.right) / 2, y: (c.top + c.bottom) / 2, r: (c.right - c.left) / 2, h: (c.bottom - c.top) / 2, weight: 2 }))];
     const hidden = (spot, b) => Math.max(0, Math.min(spot.x + w, b.x + b.r) - Math.max(spot.x, b.x - b.r)) * Math.max(0, Math.min(spot.y + h, b.y + b.h) - Math.max(spot.y, b.y - b.h));
+    const first = safe.left?.to ?? 4; // clear of the turn order
     const best = spots
-      .map(([x, y]) => ({ x: Math.max(4, Math.min(innerWidth - w - 4, x)), y: Math.max(top, Math.min(bottom - h, y)) }))
+      .map(([x, y]) => ({ x: Math.max(first, Math.min(innerWidth - w - 4, x)), y: Math.max(top, Math.min(bottom - h, y)) }))
       .map((spot, i) => ({ ...spot, cost: i + others.reduce((sum, b) => sum + b.weight * hidden(spot, b), 0) }))
       .reduce((a, b) => (b.cost < a.cost ? b : a));
     pop.style.left = `${best.x}px`;
@@ -302,8 +296,9 @@ export class Hud {
       card.classList.toggle('active', battle.activeId === u.id && !battle.result);
       card.classList.toggle('ko', s.hp <= 0);
       const tag = card.querySelector('.tag');
-      tag.textContent = s.hp <= 0 ? 'KO' : '';
-      // Buffs sit under the bar, before the MP number, each with its turns left.
+      const ult = this.#ultPercent(u.id);
+      tag.textContent = s.hp <= 0 ? 'KO' : ult >= 100 ? 'ULT' : `${ult}%`;
+      // Buffs sit in a row below the bar, each with its turns left.
       const pins = card.querySelector('.pins');
       pins.replaceChildren();
       pins.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';
@@ -317,7 +312,6 @@ export class Hud {
         card.querySelector(`.track .${key}`).style.width = s[key] > 0 ? `max(2px, ${(100 * s[key]) / full[key]}%)` : '0';
         card.querySelector(`.num.${key} > span`).textContent = Math.floor(s[key]);
       }
-      const ult = this.#ultPercent(u.id);
       const gauge = card.querySelector('.gauge');
       gauge.classList.toggle('ready', ult >= 100);
       gauge.querySelector('.fill').style.strokeDasharray = `${ult} 100`;
@@ -326,10 +320,8 @@ export class Hud {
       const state = s.hp <= 0 ? 'KO' : [`HP ${Math.floor(s.hp)} of ${full.hp}`, `MP ${Math.floor(s.mp)} of ${full.mp}`, gauge.title, pins.title].filter(Boolean).join(', ');
       card.setAttribute('aria-label', `${u.name}: ${state}`);
     }
-    // The bar at the bottom fits beside the party, which can grow with its numbers.
-    document.body.style.setProperty('--partyw', `${$('cards').offsetWidth + 40}px`);
     const max = battle.rules.cp.max;
-    $('cp').replaceChildren(cpSword(shown.cp, max), el('span', '', `${shown.cp}/${max}`));
+    $('cp').innerHTML = `${swordHtml(shown.cp, max)}<span>${shown.cp}/${max}</span>`;
     $('cp').setAttribute('aria-label', `Combat Points: ${shown.cp} of ${max}`);
     this.#stats();
   }
@@ -354,14 +346,17 @@ export class Hud {
     };
     add(battle.active, 'Now', 'now');
     let marked = false;
-    const count = innerWidth < 800 && !this.phone ? 6 : innerWidth < 1000 ? 7 : 8;
+    const count = this.phone ? QUEUE - 1 : QUEUE;
     for (const t of battle.forecast(percent ?? 100, 24).filter((t) => percent !== null || t.id !== battle.activeId).slice(0, count)) {
       const mine = t.id === battle.activeId && !marked;
       if (mine) marked = true;
       add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : '');
     }
     // A slow action can land beyond the list; show it at the end.
-    if (percent !== null && !marked && battle.active.hp > 0) add(battle.active, this.#ticks(battle.active, percent), 'mine');
+    if (percent !== null && !marked && battle.active.hp > 0) {
+      rows.delete([...rows.keys()].at(-1));
+      add(battle.active, this.#ticks(battle.active, percent), 'mine');
+    }
     list.replaceChildren(...rows.values());
     this.rows = rows;
     if (calm.matches) return;
@@ -388,7 +383,9 @@ export class Hud {
     const item = el('li');
     item.title = u.name;
     item.setAttribute('aria-label', `${u.name}, ${u.side === 'hero' ? 'ally' : 'enemy'}`);
-    item.append(faceOf(u.stats.icon, 34), el('span'));
+    const token = el('i');
+    token.append(faceOf(u.stats.icon, 34));
+    item.append(token, el('b', '', u.name), el('span'));
     return item;
   }
 
@@ -431,7 +428,7 @@ export class Hud {
   }
 
   #actionCard(entry, i) {
-    const { w, near, cw, gap, tile, bottom } = this.place;
+    const { near, cw, gap, tile, stack, hand, bottom } = this.place;
     const { phone, side } = this;
     const b = this.#button(entry, i);
     const key = phone ? '' : `<span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
@@ -440,9 +437,9 @@ export class Hud {
       const a = entry.ability;
       const h = cw * 1.4;
       const n = i - 1.5;
-      const left = phone ? 7 + (i * (w - 14 - cw)) / 3 : side > 0 ? near.x + gap + i * cw * 0.98 : near.x - gap - cw - (3 - i) * cw * 0.98;
-      put(left, (phone ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (phone ? 2 : 7), cw, h);
-      b.style.setProperty('--turn', `${n * (phone ? 2.5 : 5)}deg`);
+      const left = stack ? hand.x + (i * (hand.w - cw)) / 3 : side > 0 ? near.x + gap + i * cw * 0.98 : near.x - gap - cw - (3 - i) * cw * 0.98;
+      put(left, (stack ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (stack ? 2 : 7), cw, h);
+      b.style.setProperty('--turn', `${n * (stack ? 2.5 : 5)}deg`);
       b.style.setProperty('--cw', `${cw}px`);
       const cost = costOf(a);
       const short = cost && (a.mp ? this.battle.active.mp : this.battle.cp) < cost[0];
@@ -451,11 +448,11 @@ export class Hud {
         ${cost ? `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>` : ''}${key}</span>`;
       return b;
     }
-    const tw = phone ? (w - 26) / 3 : tile;
-    const th = phone ? 46 : 50;
+    const tw = stack ? (hand.w - 12) / 3 : tile;
+    const th = stack ? 46 : 50;
     b.classList.add('tile');
-    if (phone) put(7 + (i - 4) * (tw + 6), bottom - th - 2, tw, th);
-    else put(side > 0 ? near.x - gap - tw : near.x + gap, near.y + (i - 5.5) * (th + 10) + 5, tw, th);
+    if (stack) put(hand.x + (i - 4) * (tw + 6), bottom - th - 2, tw, th);
+    else put(side > 0 ? near.x - gap - 16 - tw : near.x + gap + 16, near.y + (i - 5.5) * (th + 10) + 5, tw, th);
     b.innerHTML = `<span class="in">${key}<span class="big">${entry.title}</span>${entry.left ? `<small>${entry.left}</small>` : ''}</span>`;
     return b;
   }

@@ -76,10 +76,10 @@ async function clickAt(page, point) {
 // Plays one hero turn with the mouse and keyboard, or by touch only, following the AI's advice.
 // Returns how many walks and attacks did not go through.
 async function playTurn(page, touch) {
-  const plan = await page.evaluate((byTouch) => {
+  const plan = await page.evaluate(() => {
     const plan = projectT.planTurn();
-    // Taps come in whole pixels, and the AI likes the last centimetre of its range: go a little nearer, as a player would.
-    if (byTouch && plan.path && plan.abilityId) {
+    // Clicks and taps come in whole pixels, and the AI likes the last centimetre of its range: go a little nearer, as a player would.
+    if (plan.path && plan.abilityId) {
       const end = plan.path.points.at(-1);
       const far = Math.hypot(plan.point.x - end.x, plan.point.y - end.y);
       const reach = projectT.battle.reach();
@@ -93,7 +93,7 @@ async function playTurn(page, touch) {
     }
     if (plan.path?.length < 0.06) plan.path = null; // already there
     return plan;
-  }, touch);
+  });
   let stuck = 0;
   const press = async (point) => {
     if (!touch) return clickAt(page, point);
@@ -303,6 +303,12 @@ test('while aiming or walking, no panel covers the arena, and the field never sh
               const b = document.querySelector(id).getBoundingClientRect();
               return b.width && spots.some((p) => p.x > b.left && p.x < b.right && p.y > b.top && p.y < b.bottom);
             });
+            const boxes = ['#bar', '#queue', '#cards', '#cp', '#top'].map((id) => [id, document.querySelector(id).getBoundingClientRect()]).filter(([, b]) => b.width);
+            for (const [i, [a, p]] of boxes.entries()) {
+              for (const [b, q] of boxes.slice(i + 1)) {
+                if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) covered.push(`${a} touches ${b}`);
+              }
+            }
             if (spots.some((p) => p.x < 0 || p.x > innerWidth)) covered.push('the edge of the screen');
             return { covered, shot: view.camera.shot };
           });
@@ -397,13 +403,18 @@ test('nobody walks until Move is chosen, and a walk leaves the turn open', async
   await page.close();
 });
 
-test('Combat Points stand right above the party', async () => {
+test('the places Jerry approved: turn order left, party bottom right, Combat Points right above it, hint bottom left', async () => {
   const { page, errors } = await openPage(gameUrl);
   await page.click('#start');
   for (const [width, height] of [[1280, 760], [1100, 580], [390, 780]]) {
     await page.setViewportSize({ width, height });
     const gap = await page.evaluate(() => document.querySelector('#cards').getBoundingClientRect().top - document.querySelector('#cp').getBoundingClientRect().bottom);
     assert.ok(gap >= 0 && gap < 12, `${width}x${height}: ${gap}px`);
+    if (width < 700) continue;
+    const at = await page.evaluate(() => Object.fromEntries(['queue', 'cards', 'cp', 'bar', 'top'].map((id) => [id, document.getElementById(id).getBoundingClientRect().toJSON()])));
+    assert.ok(at.queue.left < 20 && at.queue.top < 20 && at.queue.height > at.queue.width, 'the turn order is a column on the left');
+    assert.ok(width - at.cards.right < 20 && height - at.cards.bottom < 20 && width - at.cp.right < 20, 'party and Combat Points at the bottom right');
+    assert.ok(at.bar.left < 20 && at.top.left < 20 && at.bar.top > height / 2, 'hint, battle count and ? at the bottom left');
   }
   assert.deepEqual(errors, []);
   await page.close();
@@ -906,7 +917,9 @@ test('the joined bar shows low HP and MP at their true length', async () => {
     const bars = await page.evaluate(() => {
       // Mid range: does not act first, so its MP has not grown yet.
       const track = document.querySelectorAll('#cards .hero')[2].querySelector('.track');
-      const box = track.getBoundingClientRect();
+      const outer = track.getBoundingClientRect();
+      const edge = track.clientLeft;
+      const box = { left: outer.left + edge, top: outer.top + edge, bottom: outer.bottom - edge, width: track.clientWidth };
       // Counts the pixels that can really be seen, along the outer edge of each half.
       const seen = (key, y) => Array.from({ length: Math.floor(box.width) }, (_, x) => document.elementFromPoint(box.left + x + 0.5, y)).filter((e) => e?.className === key).length;
       return { width: box.width, hp: seen('hp', box.top + 1.5), mp: seen('mp', box.bottom - 1.5) };

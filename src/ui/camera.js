@@ -46,6 +46,7 @@ export class Camera {
   }
 
   // The whole arena inside the box `safe` (x, y, w, h in pixels). `tall`: room for figures standing at the far edge.
+  // `safe.left` { to, below }: a column on the left. Beside it the field starts at `to`, below it at the edge of the box.
   // It looks down more steeply where that lets the field fill the height as well as the width.
   wide(world, safe, tall) {
     let best = null;
@@ -71,12 +72,47 @@ export class Camera {
     const range = (key) => [Math.min(...spots.map((p) => p[key])), Math.max(...spots.map((p) => p[key]))];
     const [left, right] = range('x');
     const [top, bottom] = range('y');
+    if (safe.left) return this.#beside(shot, probe, { polygon, out }, safe, tall, bottom, bottom - top);
     const [byWidth, byHeight] = [safe.w / (right - left), safe.h / (bottom - top)];
     shot.focal = Math.min(byWidth, byHeight);
     shot.fillsHeight = byHeight <= byWidth;
     shot.atX = safe.x + safe.w / 2 - ((left + right) / 2) * shot.focal;
     shot.atY = safe.y + safe.h / 2 - ((top + bottom) / 2) * shot.focal;
     return shot;
+  }
+
+  // The largest size at which the outline of the field stays clear of the column.
+  #beside(shot, probe, { polygon, out }, safe, tall, bottom, height) {
+    const { x: o, y: q } = shot;
+    const low = (key) => Math.min(...polygon.map((p) => p[key]));
+    const size = (key, middle) => 2 * (middle - low(key));
+    const rim = polygon.flatMap(([ax, ay], i) => {
+      const [bx, by] = polygon[(i + 1) % polygon.length];
+      return Array.from({ length: 12 }, (_, k) => {
+        const p = probe.project(out(mix(ax, bx, k / 12), low(0), size(0, o)), out(mix(ay, by, k / 12), low(1), size(1, q)));
+        return { x: p.x, top: p.y - tall * p.s };
+      });
+    });
+    const atY = (focal) => safe.y + safe.h - bottom * focal;
+    // Where the middle may be at this size: from, to. Null if it does not fit.
+    const room = (focal) => {
+      let [from, to] = [-Infinity, Infinity];
+      for (const p of rim) {
+        const y = atY(focal) + p.top * focal;
+        if (y < safe.y) return null;
+        from = Math.max(from, (y < safe.left.below ? safe.left.to : safe.x) - p.x * focal);
+        to = Math.min(to, safe.x + safe.w - p.x * focal);
+      }
+      return from <= to ? [from, to] : null;
+    };
+    let [small, large] = [1, 1e5];
+    for (let i = 0; i < 40; i++) {
+      const middle = (small + large) / 2;
+      if (room(middle)) small = middle;
+      else large = middle;
+    }
+    const [from, to] = room(small) ?? [safe.x + safe.w / 2, safe.x + safe.w / 2];
+    return Object.assign(shot, { focal: small, atX: (from + to) / 2, atY: atY(small), fillsHeight: safe.h / height <= small * 1.01 });
   }
 }
 
