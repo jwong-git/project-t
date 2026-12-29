@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Project T</title>
-<meta name="claude:search" content="Project T is a turn-based tactics battle demo played in the browser. The player leads four heroes through three battles against groups of enemies and a boss, moving freely around obstacles and aiming attacks, magic, skills and Ultimates. It looks like a board game: cardboard figures on a printed board on a wooden table, with a hand of action cards around the character in turn.">
+<meta name="claude:search" content="Project T is a turn-based tactics battle demo played in the browser. The player leads four characters through three battles against groups of enemies and a boss, moving freely around obstacles and aiming attacks, magic, skills and Ultimates. It looks like a board game: cardboard figures on a printed board on a wooden table, with a hand of action cards around the character in turn.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>/*STYLE*/</style></head>
 <body>
@@ -12,7 +12,7 @@
 <section id="actions" class="off" aria-label="Actions"></section>
 <div id="cut" aria-hidden="true"></div>
 <div id="cp" role="img"></div>
-<section id="cards" aria-label="Heroes"></section>
+<section id="cards" aria-label="Characters"></section>
 <div id="bar" class="plain"><div id="what"></div><p id="hint" role="status"></p>
   <div id="btns"><button type="button" id="cancel"></button><button type="button" id="lock"></button><button type="button" id="confirm">Use<kbd>Enter</kbd></button></div>
 </div>
@@ -25,13 +25,13 @@
 <div id="overlay">
   <section class="panel" data-panel="start" hidden>
     <h1>Project T</h1>
-    <p>Lead four heroes through three battles. The boss waits in the last one.</p>
+    <p>Lead four characters through three battles. The boss waits in the last one.</p>
     <button type="button" id="start">Start battle</button>
     <ul class="how">
       <li><b>Move</b> Pick Move, then click the ground. You can still act after it.</li>
       <li><b>Act</b> Pick a card, then click a target. An attack ends the turn.</li>
       <li><b>Plan</b> The queue shows who acts next. Slow actions push you back.</li>
-      <li><b>Collect</b> Walk over bubbles for HP, MP or a damage boost.</li>
+      <li><b>Collect</b> Walk over bubbles for HP, MP or a damage boost. Shouta can also heal.</li>
     </ul>
     <p class="ver" id="version"></p>
   </section>

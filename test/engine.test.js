@@ -177,12 +177,12 @@ test('gauge: being hit adds half of the HP percentage lost', () => {
 
 test('an attack on empty ground is refused, costs nothing, and the turn goes on (AT4)', () => {
   const b = newBattle();
-  const u = giveTurn(b, 'long');
+  const u = giveTurn(b, 'nana');
   const before = { mp: u.mp, cp: b.cp };
-  assert.equal(b.act('long_magic', { x: 1, y: 1 }), null);
+  assert.equal(b.act('nana_magic', { x: 1, y: 1 }), null);
   assert.deepEqual({ mp: u.mp, cp: b.cp }, before);
   u.mp = 0;
-  assert.equal(b.blockedReason(u, kindOf(u, 'magic')), 'Needs 16 MP');
+  assert.equal(b.blockedReason(u, kindOf(u, 'magic')), 'Needs 18 MP');
   assert.ok(b.wait().length);
 });
 
@@ -212,13 +212,13 @@ test('shapes: what each one touches', () => {
 
 test('area attacks hit every enemy inside and no ally', () => {
   const b = newBattle();
-  const u = giveTurn(b, 'long');
+  const u = giveTurn(b, 'nana');
   const [a, c, d] = b.alive('enemy');
   place(a, 6, 6);
   place(c, 7, 6);
   place(d, 18, 1);
   place(b.units[0], 6.5, 7);
-  const hits = b.act('long_magic', { x: 6.5, y: 6 }).filter((e) => e.type === 'hit').map((e) => e.id);
+  const hits = b.act('nana_magic', { x: 6.5, y: 6 }).filter((e) => e.type === 'hit').map((e) => e.id);
   assert.deepEqual(hits.sort(), [a.id, c.id].sort());
   assert.equal(b.units[0].hp, b.units[0].stats.HP);
   assert.equal(u.ult, 16);
@@ -237,7 +237,7 @@ test('obstacles block every kind of attack, for both sides', () => {
     place(hero, 8.05, 3);
     hero.ult = 100;
     b.cp = 5;
-    for (const a of hero.abilities) {
+    for (const a of hero.abilities.filter((a) => a.target !== 'ally')) {
       const reaches = { ...a, range: 9, radius: 9, length: 9 };
       assert.equal(b.targets(hero, reaches, aimAt(reaches, hero, foe)).length, 0, a.name);
       assert.deepEqual(b.shielded(hero, reaches, aimAt(reaches, hero, foe)), [foe], a.name);
@@ -263,7 +263,7 @@ test('cover: only a fully hidden unit is safe, units do not block, and walls do'
   assert.ok(!sees(world, { x: 12.8, y: 4.6 }, { x: 16, y: 4.6 }), 'round posts block too');
   assert.ok(sees(world, { x: 8, y: 1.2 }, { x: 11, y: 2 }), 'its middle is hidden, its edge is not');
   const b = newBattle();
-  const u = giveTurn(b, 'long');
+  const u = giveTurn(b, 'nana');
   const [front, back] = b.alive('enemy');
   place(u, 2, 6);
   place(front, 5, 6);
@@ -280,7 +280,7 @@ const SHAPES = {
   line: { shape: 'line', length: 9, width: 1.2, stat: 'ATK', power: 100, delay: 100 },
   fan: { shape: 'fan', radius: 7, angle: 60, stat: 'ATK', power: 100, delay: 100 },
 };
-for (const attacker of ['long', 'shooter']) {
+for (const attacker of ['nana', 'shooter']) {
   test(`cover: a ${attacker} hits a unit partly behind an obstacle with every shape, but not a hidden one`, () => {
     for (const [name, shape] of Object.entries(SHAPES)) {
       const b = newBattle();
@@ -311,7 +311,7 @@ for (const attacker of ['long', 'shooter']) {
 
 test('cover: a narrow line misses a visible part that lies outside it', () => {
   const b = newBattle();
-  const u = giveTurn(b, 'long');
+  const u = giveTurn(b, 'nana');
   const target = b.foesOf(u)[0];
   const [post] = b.world.posts;
   place(u, post.x - post.r - 2, post.y);
@@ -377,6 +377,103 @@ test('what the screen colours and what gets hit always agree, for all four shape
     }
   }
   assert.ok(partly > 100, `${partly} partly covered bodies checked`);
+});
+
+// Shouta beside one hurt ally, with everyone else far away.
+function healing() {
+  const b = newBattle();
+  const u = giveTurn(b, 'shouta');
+  const [ally, tank, , nana] = b.units;
+  place(u, 3, 6);
+  place(ally, 6, 6);
+  place(tank, 1, 1);
+  place(nana, 1, 11);
+  b.alive('enemy').forEach((e, i) => place(e, 18, 2 + i * 3));
+  return { b, u, ally, tank, heal: kindOf(u, 'magic') };
+}
+
+test('heal: gives HP from MAG, costs MP and the turn, and gives no CP and no gauge', () => {
+  const { b, u, ally, heal } = healing();
+  ally.hp = 100;
+  u.ult = 40;
+  b.cp = 2;
+  const { mp } = u;
+  const events = b.act(heal.id, ally);
+  const amount = Math.round((heal.power / 100) * u.stats.MAG);
+  assert.deepEqual(events.map((e) => e.type), ['cast', 'heal']);
+  assert.equal(events[1].amount, amount);
+  assert.equal(ally.hp, 100 + amount);
+  assert.equal(u.mp, mp - heal.mp);
+  assert.equal(b.cp, 2);
+  assert.equal(u.ult, 40);
+  assert.equal(ally.ult, 0);
+  near(u.counter, b.delayFor(u, heal.delay));
+});
+
+test('heal: stops at full HP, works on the caster, and a damage boost raises it like MAG', () => {
+  const { b, u, ally, heal } = healing();
+  ally.hp = ally.stats.HP - 10;
+  assert.equal(b.act(heal.id, ally)[1].amount, 10);
+  giveTurn(b, 'shouta');
+  u.hp = 50;
+  u.mp = heal.mp;
+  u.buff = 2;
+  assert.deepEqual(b.lockable(u, heal), [u]);
+  b.act(heal.id, u);
+  assert.equal(u.hp, 50 + Math.round((heal.power / 100) * u.stats.MAG * 1.2));
+});
+
+test('heal: refused for full HP, the fallen, enemies and out of range, and it costs nothing', () => {
+  const { b, u, ally, tank, heal } = healing();
+  const foe = b.alive('enemy')[0];
+  assert.equal(b.blockedReason(u, heal), 'Nobody is hurt');
+  assert.equal(b.act(heal.id, ally), null, 'everyone has full HP');
+  foe.hp = 10;
+  place(foe, 3, 8);
+  assert.equal(b.act(heal.id, foe), null, 'an enemy');
+  ally.hp = 0;
+  assert.equal(b.act(heal.id, ally), null, 'nobody comes back');
+  ally.hp = ally.stats.HP;
+  tank.hp = 10;
+  place(tank, 18, 10);
+  assert.equal(b.blockedReason(u, heal), null);
+  assert.equal(b.act(heal.id, tank), null, 'too far');
+  assert.equal(b.act(heal.id, ally), null, 'full HP');
+  assert.equal(foe.hp, 10);
+  assert.equal(u.mp, u.stats.MP);
+  assert.equal(b.active, u);
+  place(tank, 5, 7);
+  u.mp = heal.mp - 1;
+  assert.equal(b.act(heal.id, tank), null, 'too little MP');
+});
+
+test('heal: obstacles block it like an attack, and the ally who needs it most comes first', () => {
+  const { b, u, ally, tank, heal } = healing();
+  ally.hp = 300;
+  tank.hp = 100;
+  place(u, 8.05, 3);
+  place(ally, 10.75, 3);
+  place(tank, 6, 3);
+  assert.deepEqual(b.inCover(u, heal), [ally]);
+  assert.deepEqual(b.lockable(u, heal), [tank]);
+  assert.equal(b.act(heal.id, ally), null);
+  place(ally, 7, 1);
+  assert.deepEqual(b.lockable(u, heal), [tank, ally]);
+});
+
+test('AI: heals an ally who is badly hurt, walks up to do it, and never heals the healthy', () => {
+  const { b, u, ally, heal } = healing();
+  ally.hp = 60;
+  place(ally, 11, 6);
+  const plan = planTurn(b);
+  assert.equal(plan.abilityId, heal.id);
+  assert.ok(plan.path, 'it has to walk first');
+  runPlan(b, plan);
+  assert.ok(ally.hp > 60);
+  ally.hp = ally.stats.HP;
+  giveTurn(b, 'shouta');
+  u.mp = u.stats.MP;
+  assert.notEqual(planTurn(b).abilityId, heal.id);
 });
 
 test('AI: walks around cover to attack instead of waiting behind it', () => {

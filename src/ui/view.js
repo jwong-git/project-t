@@ -11,6 +11,7 @@ const FONT = '"Lilita One", Nunito, system-ui, sans-serif';
 const PAPER = '#fffdf6';
 const HERO_AIM = '#f0a91b';
 const ENEMY_AIM = '#e5482d';
+const HEAL_AIM = '#2fb86a';
 const BLOCKED = '#a9b4b7';
 const HERO = { foot: '#1fb3a2', rim: '#0c6d62', glow: '#35dccb', hp: '#1fb3a2' };
 const ENEMY = { foot: '#e0523a', rim: '#8f2614', glow: '#ff8a6d', hp: '#e0523a' };
@@ -19,6 +20,7 @@ const SEE_THROUGH = 0.3; // an obstacle that hides someone
 const PEEK = 0.45; // a figure that hides another one
 const GLIDE = 0.38; // seconds for a zoom
 const FOOT = 0.12; // metres: the plastic foot under a figure
+const aimColor = (caster, ability) => (ability.target === 'ally' ? HEAL_AIM : caster.side === 'hero' ? HERO_AIM : ENEMY_AIM);
 const circle = (c, r, n = 48) => Array.from({ length: n }, (_, i) => [c.x + r * Math.cos((i / n) * Math.PI * 2), c.y + r * Math.sin((i / n) * Math.PI * 2)]);
 const corners = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
 
@@ -202,11 +204,11 @@ export class View {
     return { x: feet.x, y: feet.y - 0.68 * figureHeight(u) * s, r: Math.max(14, 0.45 * s) };
   }
 
-  // The enemy behind a larger one that a press on this spot means. Someone hidden can be picked by the head, which shows
+  // The unit of this side behind a larger one that a press on this spot means. Someone hidden can be picked by the head, which shows
   // through the figure in front.
-  peekAt(clientX, clientY) {
+  peekAt(clientX, clientY, side = 'enemy') {
     return this.units.find((u) => {
-      if (!u.hidden || u.hp <= 0 || u.stats.side !== 'enemy') return false;
+      if (!u.hidden || u.hp <= 0 || u.stats.side !== side) return false;
       const head = this.#headOf(u);
       return Math.hypot(clientX - head.x, clientY - head.y) <= head.r;
     })?.id;
@@ -478,6 +480,10 @@ export class View {
         if (e.hp > 0) u.facing = angleTo(u, by);
         if (!this.calm) this.shake = Math.min(1, 0.25 + e.damage / 500);
         onEvent(e);
+      } else if (e.type === 'heal') {
+        u.hp = e.hp;
+        this.say(u, `+${e.amount} HP`, BUBBLE_TEXT.heal[1], 0.75);
+        onEvent(e);
       } else if (e.type === 'bubble') {
         const b = { ...e.bubble, grow: 0 };
         this.bubbles.push(b);
@@ -488,7 +494,7 @@ export class View {
         onEvent(e);
       }
     }
-    if (events.some((e) => e.type === 'hit' || e.type === 'wait')) await this.wait(0.45);
+    if (events.some((e) => e.type === 'hit' || e.type === 'heal' || e.type === 'wait')) await this.wait(0.45);
   }
 
   async #playMove(u, e, onEvent) {
@@ -534,6 +540,14 @@ export class View {
       await this.wait(0.5);
     }
     const { x, y } = u;
+    if (ability.target === 'ally') {
+      if (target !== u) {
+        this.effects.push({ kind: 'shot', from: { x, y }, to: { x: target.x, y: target.y }, color: HEAL_AIM, age: 0, life: 0.17 });
+        await this.wait(0.16);
+      }
+      this.effects.push({ kind: 'charge', x: target.x, y: target.y, r: target.r, color: HEAL_AIM, age: 0, life: 0.5 });
+      return;
+    }
     const lunge = ability.shape === 'single' && ability.range > 3 ? -0.18 : 0.4;
     this.tween(0.24, (t) => {
       const k = Math.sin(t * Math.PI) * lunge;
@@ -609,7 +623,7 @@ export class View {
       g.save();
       g.clip(this.#outlinePath(sight));
       g.globalAlpha = 0.6;
-      g.fillStyle = caster.side === 'hero' ? HERO_AIM : ENEMY_AIM;
+      g.fillStyle = aimColor(caster, ability);
       g.fill(area);
       g.restore();
       g.strokeStyle = INK;
@@ -621,8 +635,8 @@ export class View {
 
   // The marks around figures, on top of everything.
   #drawAimMarks(g) {
-    const { caster, targets, shielded, blocked } = this.aim;
-    for (const t of targets) this.#bracket(g, t, caster.side === 'hero' ? HERO_AIM : ENEMY_AIM);
+    const { ability, caster, targets, shielded, blocked } = this.aim;
+    for (const t of targets) this.#bracket(g, t, aimColor(caster, ability));
     for (const t of shielded) this.#blockedMark(g, caster, t);
     for (const t of blocked) {
       this.#bracket(g, t, BLOCKED, true);

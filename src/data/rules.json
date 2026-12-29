@@ -1,5 +1,5 @@
 {
-  "party": ["melee", "tank", "mid", "long"],
+  "party": ["melee", "tank", "shouta", "nana"],
   "delay": { "wait": 60, "moveWait": 80, "speedMin": 0.6, "speedMax": 1.4 },
   "roundTicks": 100,
   "queueLength": 8,

@@ -6,12 +6,15 @@ import { createRng } from '../src/engine/rng.js';
 
 export const TURN_LIMIT = 300;
 
+// `policy`: 'smart', 'random' (both sides), 'randomHeroes', or a chance from 0 to 1 that a character's turn is careless.
 export function playBattle(index, party, seed, policy) {
   const rng = createRng(seed);
+  const slip = createRng(seed + 977);
   const battle = new Battle(data, index, party, rng);
   while (!battle.result && battle.turns < TURN_LIMIT) {
     battle.nextTurn();
-    const random = policy === 'random' || (policy === 'randomHeroes' && battle.active.side === 'hero');
+    const mine = battle.active.side === 'hero';
+    const random = policy === 'random' || (mine && (policy === 'randomHeroes' || (policy > 0 && slip.next() < policy)));
     runPlan(battle, random ? planRandomTurn(battle, rng) : planTurn(battle));
   }
   return battle;

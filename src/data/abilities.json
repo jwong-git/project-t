@@ -9,15 +9,15 @@
   "tank_skill":   { "name": "Shield rush", "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 4.5, "width": 1.6, "power": 190, "cp": 2, "delay": 120 },
   "tank_ult":     { "name": "Quake",       "kind": "ult",    "stat": "ATK", "shape": "circle", "range": 2, "radius": 3.4, "power": 320, "delay": 160 },
 
-  "mid_attack":   { "name": "Thrust",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 3.5, "power": 100, "delay": 100 },
-  "mid_magic":    { "name": "Pulse",       "kind": "magic",  "stat": "MAG", "shape": "fan",    "radius": 4.2, "angle": 60, "power": 160, "mp": 14, "delay": 115 },
-  "mid_skill":    { "name": "Skewer",      "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 6.5, "width": 1.2, "power": 185, "cp": 2, "delay": 120 },
-  "mid_ult":      { "name": "Tempest",     "kind": "ult",    "stat": "MAG", "shape": "fan",    "radius": 6, "angle": 90, "power": 320, "delay": 160 },
+  "shouta_attack": { "name": "Glint",      "kind": "attack", "stat": "MAG", "shape": "single", "range": 5, "power": 100, "delay": 100 },
+  "shouta_magic":  { "name": "Heal",       "kind": "magic",  "stat": "MAG", "shape": "single", "target": "ally", "range": 6, "power": 100, "mp": 30, "delay": 100 },
+  "shouta_skill":  { "name": "Light lance", "kind": "skill", "stat": "MAG", "shape": "line",   "length": 6.5, "width": 1.2, "power": 185, "cp": 2, "delay": 120 },
+  "shouta_ult":    { "name": "Daybreak",   "kind": "ult",    "stat": "MAG", "shape": "line",   "length": 13, "width": 1.6, "power": 340, "delay": 160 },
 
-  "long_attack":  { "name": "Shot",        "kind": "attack", "stat": "ATK", "shape": "single", "range": 7, "power": 100, "delay": 100 },
-  "long_magic":   { "name": "Star fall",   "kind": "magic",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 1.8, "power": 160, "mp": 16, "delay": 120 },
-  "long_skill":   { "name": "Snipe",       "kind": "skill",  "stat": "ATK", "shape": "single", "range": 10, "power": 280, "cp": 3, "delay": 130 },
-  "long_ult":     { "name": "Rail shot",   "kind": "ult",    "stat": "ATK", "shape": "line",   "length": 13, "width": 1.6, "power": 340, "delay": 160 },
+  "nana_attack":   { "name": "Spark",      "kind": "attack", "stat": "MAG", "shape": "single", "range": 6, "power": 100, "delay": 100 },
+  "nana_magic":    { "name": "Star fall",  "kind": "magic",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 1.8, "power": 160, "mp": 18, "delay": 120 },
+  "nana_skill":    { "name": "Pulse",      "kind": "skill",  "stat": "MAG", "shape": "fan",    "radius": 4.2, "angle": 60, "power": 185, "cp": 2, "delay": 115 },
+  "nana_ult":      { "name": "Tempest",    "kind": "ult",    "stat": "MAG", "shape": "fan",    "radius": 6, "angle": 90, "power": 320, "delay": 160 },
 
   "grunt_attack":   { "name": "Claw",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.4, "power": 100, "delay": 100 },
   "grunt_skill":    { "name": "Lunge",     "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 3, "width": 1, "power": 110, "delay": 130 },

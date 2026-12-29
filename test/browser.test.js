@@ -78,27 +78,49 @@ async function clickAt(page, point) {
 async function playTurn(page, touch) {
   const plan = await page.evaluate(() => {
     const plan = projectT.planTurn();
-    // Clicks and taps come in whole pixels, and the AI likes the last centimetre of its range: go a little nearer, as a player would.
+    // Clicks and taps come in whole pixels, and the AI likes the last centimetre of its range or of a gap: stand where a few centimetres do not matter, as a player would.
+    const { battle } = projectT;
+    const ability = battle.active.abilities.find((a) => a.id === plan.abilityId);
+    const goal = ability && battle.candidates(battle.active, ability).find((u) => Math.hypot(u.x - plan.point.x, u.y - plan.point.y) <= u.r);
+    plan.goal = goal?.id;
     if (plan.path && plan.abilityId) {
       const end = plan.path.points.at(-1);
-      const far = Math.hypot(plan.point.x - end.x, plan.point.y - end.y);
-      const reach = projectT.battle.reach();
-      for (const step of [0.3, 0.2, 0.1]) {
-        const spot = { x: end.x + ((plan.point.x - end.x) * step) / far, y: end.y + ((plan.point.y - end.y) * step) / far };
-        const path = far > 2 && reach.pathTo(spot);
-        if (!path || Math.hypot(path.points.at(-1).x - spot.x, path.points.at(-1).y - spot.y) > 0.03) continue;
-        plan.path = path;
-        break;
+      const reach = battle.reach();
+      const works = (x, y) => !goal || goal === battle.active || battle.aimPoint({ ...battle.active, x, y }, ability, goal);
+      const steady = (p) => [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.03], [0, -0.03]].every(([dx, dy]) => works(p.x + dx, p.y + dy));
+      search: for (const step of steady(end) ? [] : [0.1, 0.2, 0.3, 0.5]) {
+        for (let k = 0; k < 12; k++) {
+          const spot = { x: end.x + step * Math.cos((k * Math.PI) / 6), y: end.y + step * Math.sin((k * Math.PI) / 6) };
+          const path = reach.pathTo(spot);
+          const last = path?.points.at(-1);
+          if (!last || Math.hypot(last.x - spot.x, last.y - spot.y) > 0.03 || !steady(last)) continue;
+          plan.path = path;
+          break search;
+        }
       }
     }
     if (plan.path?.length < 0.06) plan.path = null; // already there
     return plan;
   });
   let stuck = 0;
-  const press = async (point) => {
-    if (!touch) return clickAt(page, point);
+  const press = async (point, goal) => {
     await still(page);
-    const p = await page.evaluate((w) => projectT.view.toClient(w), point);
+    // On a unit, press where its figure shows and nobody stands in front of it, as a player would.
+    const p = await page.evaluate(([w, id]) => {
+      const { battle, view } = projectT;
+      const unit = battle.units[id];
+      if (unit) {
+        const { x, y, r, h } = view.figureBox(unit);
+        const others = battle.alive().filter((u) => u !== unit);
+        if (view.units[id].hidden) return { x, y: y - 0.36 * h }; // almost covered: its head shows through and can be picked
+        for (let i = 0; i < 189; i++) {
+          const at = [x + ((i % 9) / 4 - 1) * r, y + (Math.floor(i / 9) / 10 - 1) * h];
+          if (view.isDrawnAt(unit, ...at) && !others.some((u) => view.isDrawnAt(u, ...at))) return { x: at[0], y: at[1] };
+        }
+      }
+      return view.toClient(w);
+    }, [point, goal]);
+    if (!touch) return page.mouse.click(p.x, p.y);
     for (let i = 0; i < 2; i++) await page.touchscreen.tap(p.x, p.y);
   };
   const choose = (key, selector) => (touch ? page.tap(`#actions ${selector}`) : page.keyboard.press(key));
@@ -118,7 +140,7 @@ async function playTurn(page, touch) {
     await still(page);
     // On a phone the aim starts on a target, so the Use button is enough.
     if (touch && (await page.isEnabled('#confirm'))) await page.tap('#confirm');
-    else await press(plan.point);
+    else await press(plan.point, plan.goal);
     if ((await modeOf(page)) === 'aim') {
       stuck++;
       await page.keyboard.press('5');
@@ -514,12 +536,12 @@ test('hero stats: hover peeks, a click keeps them open, Escape closes them befor
   const card = page.locator('#cards .hero').nth(1);
   const shown = () => page.evaluate(() => (document.querySelector('#statpop').hidden ? null : document.querySelector('#statpop h2').textContent));
   await card.hover();
-  assert.equal(await shown(), 'Tank');
+  assert.equal(await shown(), 'Kotori');
   await page.mouse.move(500, 300);
   assert.equal(await shown(), null);
   await card.click();
   await page.mouse.move(500, 300);
-  assert.equal(await shown(), 'Tank', 'a click keeps it open');
+  assert.equal(await shown(), 'Kotori', 'a click keeps it open');
   await page.keyboard.press('1');
   await page.keyboard.press('Escape');
   assert.equal(await shown(), null);
@@ -915,7 +937,7 @@ test('the joined bar shows low HP and MP at their true length', async () => {
     }, percent);
     await page.waitForTimeout(400); // the bars slide to their new length
     const bars = await page.evaluate(() => {
-      // Mid range: does not act first, so its MP has not grown yet.
+      // Shouta: does not act first, so its MP has not grown yet.
       const track = document.querySelectorAll('#cards .hero')[2].querySelector('.track');
       const outer = track.getBoundingClientRect();
       const edge = track.clientLeft;
@@ -934,7 +956,7 @@ test('the joined bar shows low HP and MP at their true length', async () => {
 });
 
 // One hero with an attack of each shape; two enemies 1.1 m apart in range (near, next), and one far out of range.
-const SHAPES = { single: 'long_attack', circle: 'long_magic', line: 'melee_magic', fan: 'mid_magic' };
+const SHAPES = { single: 'nana_attack', circle: 'nana_magic', line: 'melee_magic', fan: 'nana_skill' };
 async function targetPractice(page, shape) {
   await ready(page); // the turn before must be over
   await page.evaluate(() => {
@@ -1240,6 +1262,112 @@ test('2.5D: the panel under a resting mouse is right after enemies have moved', 
   await ready(page);
   await wholeField(page);
   assert.equal(await page.isVisible('#foepop'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// Shouta's turn: Yukino is hurt and close, Kotori is healthy and close, Nana is hurt and far away.
+async function healPractice(page) {
+  await ready(page);
+  await page.evaluate(() => projectT.startBattle(0, projectT.createParty()));
+  await ready(page);
+  for (let i = 0; i < 20 && (await page.evaluate(() => projectT.battle.active.key)) !== 'shouta'; i++) {
+    await page.keyboard.press('5');
+    await ready(page);
+  }
+  await wholeField(page);
+  return page.evaluate(() => {
+    const { battle, view, hud } = projectT;
+    const h = battle.world.bounds.h;
+    battle.world.boxes.length = battle.world.posts.length = 0;
+    const [yukino, kotori, shouta, nana] = battle.units;
+    Object.assign(shouta, { x: 6, y: h / 2, hp: shouta.stats.HP, mp: shouta.stats.MP });
+    Object.assign(yukino, { x: 9, y: h / 2 - 2, hp: 100 });
+    Object.assign(kotori, { x: 9, y: h / 2 + 2, hp: kotori.stats.HP });
+    Object.assign(nana, { x: 17, y: h - 1, hp: 50 });
+    battle.units.filter((u) => u.side === 'enemy').forEach((u, i) => Object.assign(u, { x: 12 + i * 2, y: 1 }));
+    for (const u of battle.units) {
+      Object.assign(view.units[u.id], { x: u.x, y: u.y, hp: u.hp });
+      hud.shown[u.id].hp = u.hp;
+    }
+    const spot = (u) => ({ id: u.id, name: u.name, at: view.figureBox(u) });
+    return { yukino: spot(yukino), kotori: spot(kotori), shouta: spot(shouta), nana: spot(nana), foe: spot(battle.units.at(-1)) };
+  });
+}
+
+for (const input of ['mouse', 'touch', 'keyboard']) {
+  test(`healing: picks hurt allies, refuses the others, and heals the one pressed: ${input}`, async () => {
+    const { page, errors } = await openPage(gameUrl, input === 'touch' ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : {});
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    const { yukino, kotori, shouta, nana, foe } = await healPractice(page);
+    const press = (u) => (input === 'touch' ? page.touchscreen.tap(u.at.x, u.at.y) : page.mouse.click(u.at.x, u.at.y));
+    const state = () => page.evaluate(() => ({ mode: projectT.mode, hp: projectT.battle.units.map((u) => u.hp), targets: projectT.view.aim?.targets.map((u) => u.name), hint: document.querySelector('#hint').textContent }));
+    const start = (await state()).hp;
+    await page.keyboard.press('2');
+    await still(page);
+    assert.deepEqual((await state()).targets, ['Yukino'], 'starts on the hurt ally in range');
+    if (input !== 'keyboard') {
+      for (const [u, why] of [[kotori, 'Full HP'], [shouta, 'Full HP'], [nana, 'Out of range']]) {
+        for (let i = 0; i < 2; i++) await press(u);
+        const s = await state();
+        assert.equal(s.mode, 'aim', u.name);
+        assert.ok(s.hint.includes(why) && s.hint.includes(u.name), s.hint);
+      }
+      // An enemy is no target for healing: free aim there does nothing.
+      await page.keyboard.press('q');
+      for (let i = 0; i < 2; i++) await press(foe);
+      assert.equal((await state()).mode, 'aim');
+      await page.keyboard.press('q');
+      assert.deepEqual((await state()).hp, start);
+      await press(yukino);
+      if (input === 'touch') await press(yukino);
+    } else await page.keyboard.press('Enter');
+    const done = await page.evaluate(() => projectT.battle.units[0].hp);
+    assert.equal(done, 100 + 90);
+    await ready(page);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('healing yourself works with a press on your own figure, and the heal card says what it gives', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  const { shouta } = await healPractice(page);
+  await page.evaluate(() => (projectT.battle.units[2].hp = 200));
+  await page.keyboard.press('6');
+  await still(page);
+  assert.match(await page.getAttribute('#actions .magic', 'aria-label'), /^Heal: .*One ally or yourself, range 6 m, heals 90 HP/);
+  await page.keyboard.press('2');
+  await still(page);
+  await page.mouse.move(shouta.at.x, shouta.at.y);
+  await page.mouse.click(shouta.at.x, shouta.at.y);
+  assert.equal(await page.evaluate(() => projectT.battle.units[2].hp), 290);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a double-click on a card neither walks nor attacks', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.click('#start');
+  for (const card of ['.move', '.attack', '.magic']) {
+    await ready(page);
+    // Every spot on the field would do something: an enemy beside the acting character, and free ground around.
+    await page.evaluate(() => {
+      const { battle, view } = projectT;
+      const foe = battle.units.at(-1);
+      Object.assign(foe, { x: battle.active.x + 1, y: battle.active.y });
+      Object.assign(view.units[foe.id], { x: foe.x, y: foe.y });
+    });
+    const before = await page.evaluate(() => JSON.stringify(projectT.battle.units.map((u) => [u.x, u.y, u.hp])));
+    await page.dblclick(`#actions ${card}`);
+    assert.ok(['aim', 'move'].includes(await modeOf(page)), card);
+    assert.equal(await page.evaluate(() => JSON.stringify(projectT.battle.units.map((u) => [u.x, u.y, u.hp]))), before, card);
+    await still(page);
+    await page.keyboard.press('Escape');
+  }
   assert.deepEqual(errors, []);
   await page.close();
 });

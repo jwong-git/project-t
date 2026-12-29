@@ -84,6 +84,13 @@ export class Battle {
     return this.alive(unit.side === 'hero' ? 'enemy' : 'hero');
   }
 
+  // Whom an ability can be used on: foes, or hurt units of the own side, the caster included.
+  // The fallen cannot be healed. The AI passes a copy of the caster that stands elsewhere; the copy counts, not the original.
+  candidates(unit, ability) {
+    if (ability.target !== 'ally') return this.foesOf(unit);
+    return this.alive(unit.side).map((u) => (u.id === unit.id ? unit : u)).filter((u) => u.hp < u.stats.HP);
+  }
+
   exportParty() {
     return {
       cp: this.cp,
@@ -215,25 +222,26 @@ export class Battle {
     if (ability.mp && unit.mp < ability.mp) return `Needs ${ability.mp} MP`;
     if (ability.cp && this.cp < ability.cp) return `Needs ${ability.cp} CP`;
     if (ability.kind === 'ult' && unit.ult < this.rules.ult.max) return 'Not full';
+    if (ability.target === 'ally' && !this.candidates(unit, ability).length) return 'Nobody is hurt';
     return null;
   }
 
-  // What this unit sees of each foe, worked out once per foe.
+  // What this unit sees of each other one, worked out once each. It always sees itself.
   sightOf(unit) {
     const views = new Map();
     return (foe) => {
-      if (!views.has(foe)) views.set(foe, viewOf(this.world, unit, foe));
+      if (!views.has(foe)) views.set(foe, foe === unit ? { clear: true } : viewOf(this.world, unit, foe));
       return views.get(foe);
     };
   }
 
   targets(unit, ability, aim, viewOn = this.sightOf(unit)) {
-    return targetsOf(ability, unit, aim, this.foesOf(unit), viewOn);
+    return targetsOf(ability, unit, aim, this.candidates(unit, ability), viewOn);
   }
 
-  // Foes this aim would hit if no obstacle hid them.
+  // Units this aim would reach if no obstacle hid them.
   shielded(unit, ability, aim, viewOn = this.sightOf(unit)) {
-    return this.foesOf(unit).filter((foe) => touches(ability, unit, aim, foe) && !touches(ability, unit, aim, foe, viewOn(foe)));
+    return this.candidates(unit, ability).filter((foe) => touches(ability, unit, aim, foe) && !touches(ability, unit, aim, foe, viewOn(foe)));
   }
 
   // Where to aim to hit this foe, or null if no aim does. For a foe partly behind an obstacle, that is a part that shows.
@@ -242,22 +250,32 @@ export class Battle {
     return aimPoints(unit, foe, viewOn(foe)).find((p) => this.targets(unit, ability, aimAt(ability, unit, p), viewOn).includes(foe)) ?? null;
   }
 
-  // Foes in range that are safe behind an obstacle.
+  // Units in range that an obstacle hides.
   inCover(unit, ability) {
     const viewOn = this.sightOf(unit);
-    return this.foesOf(unit).filter((foe) => touches(ability, unit, aimAt(ability, unit, foe), foe) && !this.aimPoint(unit, ability, foe, viewOn));
+    return this.candidates(unit, ability).filter((foe) => touches(ability, unit, aimAt(ability, unit, foe), foe) && !this.aimPoint(unit, ability, foe, viewOn));
   }
 
-  // Foes that lock-on can snap to, nearest first.
+  // Units that lock-on can snap to: the nearest foe first, or the ally who needs healing most.
   lockable(unit, ability) {
     const viewOn = this.sightOf(unit);
-    return this.foesOf(unit)
+    const order = ability.target === 'ally' ? (u) => u.hp / u.stats.HP : (u) => dist(unit, u);
+    return this.candidates(unit, ability)
       .filter((foe) => this.aimPoint(unit, ability, foe, viewOn))
-      .sort((a, b) => dist(unit, a) - dist(unit, b));
+      .sort((a, b) => order(a) - order(b));
+  }
+
+  #boost(unit) {
+    return unit.buff > 0 ? 1 + this.rules.bubbles.types.buff.statPercent / 100 : 1;
+  }
+
+  // How much HP a healing ability gives back: a share of the caster's MAG, with no luck in it.
+  healPower(unit, ability) {
+    return Math.round((ability.power / 100) * unit.stats[ability.stat] * this.#boost(unit));
   }
 
   expectedDamage(unit, ability, foe) {
-    const boost = unit.buff > 0 ? 1 + this.rules.bubbles.types.buff.statPercent / 100 : 1;
+    const boost = this.#boost(unit);
     const defence = ability.stat === 'MAG' ? foe.stats.RES : foe.stats.DEF;
     return baseDamage(ability.power, unit.stats[ability.stat] * boost, defence);
   }
@@ -277,9 +295,19 @@ export class Battle {
       unit.mp -= ability.mp || 0;
       this.cp -= ability.cp || 0;
       if (ability.kind === 'ult') unit.ult = 0;
-      if (ability.kind !== 'skill') this.cp = Math.min(rules.cp.max, this.cp + rules.cp.perOffensiveAction);
+      if (ability.kind !== 'skill' && ability.target !== 'ally') this.cp = Math.min(rules.cp.max, this.cp + rules.cp.perOffensiveAction);
     }
     const events = [{ type: 'cast', id: unit.id, ability, aim, from: { x: unit.x, y: unit.y }, mp: unit.mp, cp: this.cp, ult: unit.ult, targets: targets.map((t) => t.id) }];
+    if (ability.target === 'ally') {
+      const amount = this.healPower(unit, ability);
+      for (const target of targets) {
+        const healed = Math.min(target.stats.HP - target.hp, amount);
+        target.hp += healed;
+        events.push({ type: 'heal', id: target.id, by: unit.id, amount: healed, hp: target.hp });
+      }
+      this.#endTurn(ability.delay);
+      return events;
+    }
     for (const target of targets) {
       const roll = this.rng.range(rules.damage.randomMin, rules.damage.randomMax);
       const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(unit, ability, target) * roll));

@@ -9,9 +9,13 @@ export const KIND = { attack: 'Attack', magic: 'Magic', skill: 'Skill', ult: 'Ul
 
 // How far an ability reaches: to its target or the middle of its circle. Lines and fans start at the character, so it is their length.
 const reachOf = (a) => a.range ?? a.length ?? a.radius;
-const shapeText = (a) => ({ single: 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: `Circle, ${a.radius} m radius` })[a.shape];
+const heals = (a) => a.target === 'ally';
+const shapeText = (a) => ({ single: heals(a) ? 'One ally or yourself' : 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: `Circle, ${a.radius} m radius` })[a.shape];
 const costOf = (a) => (a.mp ? [a.mp, 'MP'] : a.cp ? [a.cp, 'CP'] : null);
 const costText = (a) => costOf(a)?.join(' ') ?? (a.kind === 'ult' ? 'Full gauge' : '+1 CP');
+// The signs and the name on an ability's card. Healing shows the HP sign, and the HP it gives instead of its power.
+const signOf = (a) => (heals(a) ? 'HP' : a.kind);
+const titleOf = (a) => (heals(a) ? a.name : KIND[a.kind]);
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -42,7 +46,7 @@ export class Hud {
     this.handlers = handlers;
     this.zoom = true; // the setting in the Controls panel
     this.side = 1; // 1: the cards fan out to the right of the character, -1: to the left
-    $('signs').innerHTML = `<b>Signs on the cards</b><p>${[['single', 'One enemy'], ['line', 'Line'], ['fan', 'Fan'], ['circle', 'Circle']].map(([k, t]) => `<span>${signHtml(k)}${t}</span>`).join('')}</p><p><span>${signHtml('ATK')}Power, uses ATK</span><span>${signHtml('MAG')}Power, uses MAG</span></p>`;
+    $('signs').innerHTML = `<b>Signs on the cards</b><p>${[['single', 'One target'], ['line', 'Line'], ['fan', 'Fan'], ['circle', 'Circle']].map(([k, t]) => `<span>${signHtml(k)}${t}</span>`).join('')}</p><p><span>${signHtml('ATK')}Power, uses ATK</span><span>${signHtml('MAG')}Power, uses MAG</span><span>${signHtml('HP')}HP healed</span></p>`;
     $('lock').addEventListener('click', handlers.toggleLock);
     $('confirm').addEventListener('click', handlers.confirm);
     $('cancel').addEventListener('click', handlers.cancel);
@@ -217,7 +221,7 @@ export class Hud {
     pop.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y))}px`;
   }
 
-  // An enemy's name, HP and stats, beside it in the arena. No unit: hide it.
+  // An enemy's name, HP and stats, beside it in the arena; while healing, an ally's. No unit: hide it.
   // `box`: where the enemy's figure is on the screen, as its middle, half its width (r) and half its height (h).
   // `avoid`: the same for others the panel should not hide, each with `weight`. `note`: why it cannot be hit.
   // On a phone, while aiming, it goes into the bar at the bottom, because a panel would cover someone.
@@ -226,6 +230,7 @@ export class Hud {
     const inBar = Boolean(u && aiming && this.phone);
     if (aiming || inBar) this.#foeInBar(inBar ? u : null, note || next);
     pop.hidden = !u || inBar;
+    pop.classList.toggle('ally', u?.side === 'hero');
     if (pop.hidden) return;
     const track = el('div', 'track');
     const fill = el('i');
@@ -283,6 +288,7 @@ export class Hud {
       s[e.id].ult = e.ult;
       s[e.by].ult = e.byUlt;
     }
+    if (e.type === 'heal') s[e.id].hp = e.hp;
     if (e.type === 'pickup') Object.assign(s[e.id], { hp: e.hp, mp: e.mp, buff: e.buff });
     if (e.type === 'turn') this.battle.units.forEach((u) => (s[u.id].buff = u.buff));
     this.refresh();
@@ -398,7 +404,7 @@ export class Hud {
     return [
       ...unit.abilities.map((a) => {
         const reason = battle.blockedReason(unit, a);
-        return { kind: a.kind, title: KIND[a.kind], ability: a, reason, note: reason && a.kind === 'ult' ? `${gauge}% full` : reason || costText(a), go: () => this.handlers.choose(a.id) };
+        return { kind: a.kind, title: titleOf(a), ability: a, reason, power: heals(a) ? battle.healPower(unit, a) : a.power, note: reason && a.kind === 'ult' ? `${gauge}% full` : reason || costText(a), go: () => this.handlers.choose(a.id) };
       }),
       { kind: 'move', key: 'M', title: 'Move', left: unit.moveLeft > 0.05 ? `${unit.moveLeft.toFixed(1)} m` : '', reason: unit.moveLeft > 0.05 ? null : 'No walking left', note: unit.moveLeft > 0.05 ? `${unit.moveLeft.toFixed(1)} m left` : 'No walking left', go: this.handlers.move },
       { kind: 'wait', key: 5, title: 'Wait', note: 'Ends the turn', delay: battle.waitPercent(), go: this.handlers.wait },
@@ -443,8 +449,8 @@ export class Hud {
       b.style.setProperty('--cw', `${cw}px`);
       const cost = costOf(a);
       const short = cost && (a.mp ? this.battle.active.mp : this.battle.cp) < cost[0];
-      b.innerHTML = `<span class="in"><span class="art">${signHtml(entry.kind)}</span><span class="big">${entry.title}</span>
-        <span class="facts"><span>${signHtml(a.shape)}${reachOf(a)}<i>m</i></span><span>${signHtml(a.stat)}${a.power}</span></span>
+      b.innerHTML = `<span class="in"><span class="art">${signHtml(signOf(a))}</span><span class="big">${entry.title}</span>
+        <span class="facts"><span>${signHtml(a.shape)}${reachOf(a)}<i>m</i></span><span>${signHtml(heals(a) ? 'HP' : a.stat)}${entry.power}</span></span>
         ${cost ? `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>` : ''}${key}</span>`;
       return b;
     }
@@ -459,7 +465,7 @@ export class Hud {
 
   #round(entry, i) {
     const b = this.#button(entry, i);
-    b.innerHTML = `<span class="ic">${signHtml(entry.kind)}</span><span class="t">${entry.title}</span><span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
+    b.innerHTML = `<span class="ic">${signHtml(entry.ability ? signOf(entry.ability) : entry.kind)}</span><span class="t">${entry.title}</span><span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
     return b;
   }
 
@@ -469,7 +475,7 @@ export class Hud {
     b.type = 'button';
     b.style.setProperty('--n', i);
     if (entry.reason) b.setAttribute('aria-disabled', 'true');
-    b.setAttribute('aria-label', a ? `${entry.title}: ${a.name}, ${entry.note}. ${shapeText(a)}, range ${reachOf(a)} m, power ${a.power}` : `${entry.title}: ${entry.note}`);
+    b.setAttribute('aria-label', a ? `${entry.title}: ${a.name}, ${entry.note}. ${shapeText(a)}, range ${reachOf(a)} m, ${heals(a) ? `heals ${entry.power} HP` : `power ${a.power}`}` : `${entry.title}: ${entry.note}`);
     // Wait has no later step that could show the new turn order, so pointing at it does.
     const look = () => {
       this.tell(entry);
@@ -496,7 +502,7 @@ export class Hud {
     if (typeof entry === 'string') entry = this.#entries().find((e) => (e.ability?.id ?? e.kind) === entry);
     const a = entry.ability;
     this.hint('');
-    $('hint').append(el('b', '', a ? a.name : entry.title), ` ${entry.note}${a ? `. ${shapeText(a)}` : ''}`);
+    $('hint').append(el('b', '', a ? a.name : entry.title), ` ${entry.note}${a ? `. ${shapeText(a)}` : ''}${a && heals(a) ? `, heals ${entry.power} HP` : ''}`);
   }
 
   // The chosen action cuts across the screen while the camera pulls back. It blocks no click and adds no waiting.
@@ -545,7 +551,7 @@ export class Hud {
   aim(ability, text, { lock, canLock, canConfirm }) {
     this.aiming = true;
     this.aimHint = text;
-    this.#bar(false, ability.name, costText(ability), ability.kind);
+    this.#bar(false, ability.name, costText(ability), signOf(ability));
     this.#buttons({ back: 'Back', key: 'Esc', lock: canLock ? lock : null, use: canConfirm });
     $('hint').textContent = text;
   }

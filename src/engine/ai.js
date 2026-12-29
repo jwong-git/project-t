@@ -1,24 +1,32 @@
-// Simple AI: find the spot and action worth the most damage for the time it costs.
+// Simple AI: find the spot and action worth the most damage or healing for the time it costs.
 import { dist } from './geometry.js';
 import { aimAt, touches } from './shapes.js';
 import { trimPath } from './pathing.js';
 
 const KO_BONUS = 120;
 
-function bestAttackFrom(battle, unit, spot, abilities, foes) {
+function bestActionFrom(battle, unit, spot, abilities) {
   let best = null;
   const caster = { ...unit, x: spot.x, y: spot.y };
   const viewOn = battle.sightOf(caster);
   for (const ability of abilities) {
-    for (const foe of foes) {
+    for (const foe of battle.candidates(caster, ability)) {
       const point = battle.aimPoint(caster, ability, foe, viewOn);
       if (!point) continue;
       const targets = battle.targets(caster, ability, aimAt(ability, caster, point), viewOn);
       let value = 0;
       for (const t of targets) {
+        if (ability.target === 'ally') {
+          const lost = t.stats.HP - t.hp;
+          const heal = battle.healPower(unit, ability);
+          // It wastes no MP on scratches. Healed HP counts for more, the more of its HP the ally has lost.
+          if (lost >= heal) value += (heal * lost) / t.stats.HP;
+          continue;
+        }
         const damage = battle.expectedDamage(unit, ability, t);
         value += Math.min(damage, t.hp) + (damage >= t.hp ? KO_BONUS : 0);
       }
+      if (!value) continue;
       value *= 100 / ability.delay;
       if (!best || value > best.value) best = { value, ability, point };
     }
@@ -38,12 +46,12 @@ export function planTurn(battle) {
   const ranged = unit.abilities[0].range > 3;
   let best = null;
   for (const spot of spots) {
-    const attack = bestAttackFrom(battle, unit, spot, abilities, foes);
-    if (!attack) continue;
+    const action = bestActionFrom(battle, unit, spot, abilities);
+    if (!action) continue;
     // Ties go to the shorter walk. Shooters also like to keep their distance.
     const gap = Math.min(...foes.map((f) => dist(f, spot)));
-    const value = attack.value - spot.cost * 0.5 + (ranged ? Math.min(gap, 6) * 2 : 0);
-    if (!best || value > best.total) best = { ...attack, total: value, spot };
+    const value = action.value - spot.cost * 0.5 + (ranged ? Math.min(gap, 6) * 2 : 0);
+    if (!best || value > best.total) best = { ...action, total: value, spot };
   }
   if (best) return { path: best.spot.stay ? null : reach.pathTo(best.spot), abilityId: best.ability.id, point: best.point };
 
@@ -76,7 +84,7 @@ export function planRandomTurn(battle, rng) {
   const caster = { ...unit, x: spot.x, y: spot.y };
   const options = [];
   for (const ability of usable(battle, unit)) {
-    for (const foe of battle.foesOf(unit)) {
+    for (const foe of battle.candidates(caster, ability)) {
       const point = battle.aimPoint(caster, ability, foe);
       if (point) options.push({ abilityId: ability.id, point });
     }

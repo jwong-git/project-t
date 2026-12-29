@@ -1,6 +1,6 @@
 # Project T
 
-Cycle 1: a boss-rush battle demo that runs in the browser. Four heroes, three battles, one boss.
+Cycle 1: a boss-rush battle demo that runs in the browser. Four characters, three battles, one boss.
 
 ## Builds
 

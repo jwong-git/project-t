@@ -143,11 +143,11 @@ async function enemyTurn() {
 function finish() {
   mode = 'panel';
   hud.hint('');
-  if (battle.result === 'lose') hud.panel('defeat', `All heroes are down in battle ${battle.index + 1} of ${data.battles.length}.`);
+  if (battle.result === 'lose') hud.panel('defeat', `All four characters are down in battle ${battle.index + 1} of ${data.battles.length}.`);
   else if (battle.index + 1 === data.battles.length) hud.panel('victory', 'You cleared all three battles.');
   else {
     const boss = battle.index + 2 === data.battles.length;
-    hud.panel('between', `Everyone heals ${data.rules.betweenBattles.healPercent}% HP, and fallen heroes return. ${data.rules.ult.carriesOver ? 'MP, CP and the Ultimate gauge' : 'MP and CP'} carry over. ${boss ? 'The boss is next.' : ''}`);
+    hud.panel('between', `Everyone heals ${data.rules.betweenBattles.healPercent}% HP, and fallen characters return. ${data.rules.ult.carriesOver ? 'MP, CP and the Ultimate gauge' : 'MP and CP'} carry over. ${boss ? 'The boss is next.' : ''}`);
   }
 }
 
@@ -258,6 +258,21 @@ function aimPicture(unit, ability, aim) {
   };
 }
 
+// While healing, the pointer looks for allies instead of enemies.
+const healing = () => mode === 'aim' && aiming.ability.target === 'ally';
+
+function aimText(targets) {
+  const { ability, foes, blocked, lock } = aiming;
+  const heal = ability.target === 'ally';
+  if (targets.length) {
+    const use = touch || hud.phone ? 'Tap again to use.' : 'Click to use.';
+    return `${heal ? 'Heals' : 'Hits'} ${targets.map((t) => t.name).join(', ')}. ${use}${lock && foes.length > 1 && !hud.phone ? ' Tab: next target.' : ''}`;
+  }
+  if (foes.length) return heal ? 'No hurt ally there. Aim at one.' : 'No enemy inside. Aim at one.';
+  if (blocked.length) return `All ${heal ? 'hurt allies' : 'enemies'} in range are behind cover. Go back to move, or Wait.`;
+  return `No ${heal ? 'hurt ally' : 'enemy'} in range. Go back and move closer, or Wait.`;
+}
+
 function updateAim() {
   const unit = battle.active;
   const { ability, foes, lock, index } = aiming;
@@ -270,13 +285,8 @@ function updateAim() {
   aiming.blocked = battle.inCover(unit, ability);
   const picture = aimPicture(unit, ability, aim);
   view.aim = { ...picture, blocked: [...new Set([...aiming.blocked, ...picture.shielded])] };
-  const names = targets.map((t) => t.name).join(', ');
-  const use = touch || hud.phone ? 'Tap again to use.' : 'Click to use.';
-  const text = targets.length ? `Hits ${names}. ${use}${lock && foes.length > 1 && !hud.phone ? ' Tab: next target.' : ''}`
-    : foes.length ? 'No enemy inside. Aim at one.'
-      : aiming.blocked.length ? 'All enemies in range are behind cover. Go back to move, or Wait.' : 'No enemy in range. Go back and move closer, or Wait.';
   aiming.shownAs = { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 };
-  hud.aim(ability, text, aiming.shownAs);
+  hud.aim(ability, aimText(targets), aiming.shownAs);
   showFoe();
 }
 
@@ -320,16 +330,20 @@ function toggleHelp() {
 
 const HOVER_SLACK = 0.25; // metres around a body that still count as pressing it
 
-// What the pointer is on: a spot on the floor and the enemy there, if any. A figure hides the floor behind it, so pointing
+// What the pointer is on: a spot on the floor and the enemy there, if any (while healing: the ally). A figure hides the floor behind it, so pointing
 // at one means that enemy's own spot. If figures overlap, the one drawn there counts, front first. A finger gets more room around a figure,
 // as far as no hero can stand anyway.
 // While someone walks, the ground right beside a figure is ground.
 function pointAt(e, slack = HOVER_SLACK) {
   if (walking && mode === 'move') slack = 0;
-  const hidden = battle.units[view.peekAt(e.clientX, e.clientY)];
+  const side = healing() ? 'hero' : 'enemy';
+  const hidden = battle.units[view.peekAt(e.clientX, e.clientY, side)];
   if (hidden) return { x: hidden.x, y: hidden.y, foe: hidden };
-  const near = battle.alive('enemy')
-    .map((foe) => ({ foe, gap: Math.max(0, view.distanceTo(foe, e.clientX, e.clientY)), drawn: view.isDrawnAt(foe, e.clientX, e.clientY) }))
+  const near = battle.alive(side)
+    .map((foe) => {
+      const drawn = view.isDrawnAt(foe, e.clientX, e.clientY);
+      return { foe, drawn, gap: drawn ? 0 : Math.max(0, view.distanceTo(foe, e.clientX, e.clientY)) };
+    })
     .filter(({ gap }) => gap <= slack)
     .sort((a, b) => a.gap - b.gap || b.drawn - a.drawn || view.camera.depth(b.foe.x, b.foe.y) - view.camera.depth(a.foe.x, a.foe.y))[0];
   const spot = near?.gap === 0 ? { x: near.foe.x, y: near.foe.y } : view.toWorld(e.clientX, e.clientY);
@@ -346,7 +360,7 @@ let looking = true; // whether the panel follows the mouse; after Tab or a new a
 
 // Whether using the action now would go for this enemy. Pressing any other enemy must never attack.
 const isTarget = (foe) => (aiming.lock ? aiming.foes[aiming.index] === foe : aiming.targets.includes(foe));
-const whyNot = (foe) => (mode !== 'aim' || aiming.foes.includes(foe) ? '' : aiming.blocked.includes(foe) ? 'Blocked' : 'Out of range');
+const whyNot = (foe) => (mode !== 'aim' || aiming.foes.includes(foe) ? '' : healing() && foe.hp >= foe.stats.HP ? 'Full HP' : aiming.blocked.includes(foe) ? 'Blocked' : 'Out of range');
 
 function refuse(foe) {
   hud.aim(aiming.ability, `${whyNot(foe) || 'Not in this aim'}: ${foe.name}. Pick another target, or go back.`, aiming.shownAs);
@@ -385,6 +399,11 @@ function updatePointer() {
   }
 }
 
+// The second press of a double-click on a card lands on the field behind it. It must not walk or attack.
+let pressed = null; // the last press on a card: { x, y, time }
+$('actions').addEventListener('pointerdown', (e) => (pressed = { x: e.clientX, y: e.clientY, time: e.timeStamp }), true);
+const isDoubleClick = (e) => pressed && e.timeStamp - pressed.time < 700 && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 12;
+
 const field = $('field');
 field.addEventListener('pointerdown', (e) => {
   touch = e.pointerType === 'touch';
@@ -409,7 +428,7 @@ field.addEventListener('pointerleave', (e) => {
   showFoe();
 });
 field.addEventListener('click', (e) => {
-  if (mode !== 'move' && mode !== 'aim') return;
+  if ((mode !== 'move' && mode !== 'aim') || isDoubleClick(e)) return;
   const point = pointAt(e, touch ? battle.active.r : HOVER_SLACK);
   pointer = point;
   looking = true;

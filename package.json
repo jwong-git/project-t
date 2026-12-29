@@ -1,6 +1,6 @@
 {
   "name": "project-t",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Project T, Cycle 1: boss-rush battle demo for the browser",
   "type": "module",

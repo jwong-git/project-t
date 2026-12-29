@@ -161,3 +161,4 @@ button:disabled{opacity:.45;cursor:default}
 @media(orientation:landscape) and (max-height:450px) and (pointer:coarse){#upright{display:grid}}
 @media(prefers-reduced-motion:reduce){.track i,.gauge .fill,.cards .in{transition:none}.cards.intro .in{animation:none}}
 .stack:not(.phone) .facts{--fs:14px;gap:1px;padding:0}.stack:not(.phone) .facts>span{gap:2px}.stack:not(.phone) .tile .big{font-size:21px}
+#foepop.ally h2{color:var(--light)}#foepop.ally .num .stat{color:var(--mint) !important}#foepop.ally .track i{background:var(--mint)}
