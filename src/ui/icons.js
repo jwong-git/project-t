@@ -61,3 +61,30 @@ export function drawEffect(g, key, x, y, size, color = EFFECTS[key].color) {
   }
   g.restore();
 }
+
+// Signs of the action cards, in the same style: one abstract shape, cut in half.
+const mirror = (polygons) => polygons.map((points) => points.map(([x, y]) => [24 - x, y]).reverse());
+const outline = (polygons) => polygons.map((points) => `M${points.map((p) => p.join(' ')).join('L')}Z`).join('');
+const halves = (left) => ({ solid: outline(left), soft: outline(mirror(left)) });
+const arc = Array.from({ length: 13 }, (_, i) => {
+  const t = Math.PI / 2 + (Math.PI * i) / 12;
+  return [11.4 + 10 * Math.cos(t), 12 + 10 * Math.sin(t)].map((n) => Number(n.toFixed(1)));
+});
+const SIGNS = {
+  attack: STATS.ATK,
+  magic: STATS.MAG,
+  skill: halves([[[1.6, 1.6], [6.6, 3.4], [11.4, 8.4], [11.4, 15.6], [6.6, 20.6], [1.6, 22.4], [3.4, 17.4], [8.6, 12], [3.4, 6.6]]]), // two crossing cuts
+  ult: halves([[[11.4, 0.8], [11.4, 23.2], [9.3, 17.2], [4, 20], [6.8, 14.7], [0.8, 12], [6.8, 9.3], [4, 4], [9.3, 6.8]]]), // a burst
+  move: STATS.MOV,
+  wait: halves([[[3.6, 1.6], [11.4, 1.6], [11.4, 11], [5, 5.4]], [[11.4, 13], [11.4, 22.4], [3.6, 22.4], [5, 18.6]]]), // an hourglass
+  field: halves([[[1.6, 3], [9, 3], [9, 6], [4.6, 6], [4.6, 9.6], [1.6, 9.6]], [[1.6, 14.4], [4.6, 14.4], [4.6, 18], [9, 18], [9, 21], [1.6, 21]], [[11.4, 8.8], [11.4, 15.2], [8.2, 12]]]),
+  single: halves([[[11.4, 1.6], [11.4, 7.4], [6.8, 12], [11.4, 16.6], [11.4, 22.4], [1.4, 12]]]),
+  line: halves([[[11.4, 1.4], [11.4, 22.4], [7.6, 22.4], [7.6, 9], [4, 9]]]),
+  fan: halves([[[11.4, 22.4], [1.4, 7.6], [5.6, 3.6], [11.4, 2]]]),
+  circle: halves([arc]),
+};
+// As HTML text, in the colour of the text around it. For the stats: signHtml('ATK').
+export const signHtml = (key) => {
+  const { solid, soft } = SIGNS[key] || STATS[key];
+  return `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${solid}"/><path d="${soft}" opacity=".55"/></svg>`;
+};

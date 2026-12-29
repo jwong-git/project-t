@@ -20,7 +20,10 @@ export async function buildGame(channel) {
     define: { __VERSION__: JSON.stringify(label), __CHANNEL__: JSON.stringify(channel) },
   });
   const script = result.outputFiles[0].text.replaceAll('</script', '<\\/script');
-  const style = await read('src/ui/style.css');
+  // The fonts go into the file, so the game looks the same without a connection.
+  const font = async (family, weight, file) => `@font-face{font-family:${JSON.stringify(family)};font-weight:${weight};src:url(data:font/woff2;base64,${(await readFile(new URL(`src/ui/fonts/${file}`, root))).toString('base64')}) format("woff2")}`;
+  const fonts = await Promise.all([font('Lilita One', 400, 'lilita-one-400.woff2'), font('Nunito', 700, 'nunito-700.woff2'), font('Nunito', 800, 'nunito-800.woff2')]);
+  const style = `${await read('src/ui/style.css')}\n/* Fonts under the SIL Open Font License 1.1 (openfontlicense.org): Lilita One, Copyright 2011 Juan Montoreano; Nunito, Copyright 2014 The Nunito Project Authors. */\n${fonts.join('\n')}`;
   const html = (await read('src/index.html')).replace('/*STYLE*/', () => style).replace('/*SCRIPT*/', () => script);
   await mkdir(new URL('dist/', root), { recursive: true });
   const file = new URL(`dist/project-t-${channel}.html`, root);

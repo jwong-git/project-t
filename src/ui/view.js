@@ -2,20 +2,23 @@
 // Marks on the floor are arena points put through the camera. Figures stand upright and face the screen.
 import { insidePolygon, sightOutline } from '../engine/geometry.js';
 import { CELL } from '../engine/pathing.js';
-import { Camera } from './camera.js';
-import { drawContours } from './contours.js';
+import { Board, BLOCK_HEIGHT, INK, LAYERS } from './board.js';
+import { Camera, between } from './camera.js';
 import { drawFigure, figureCovers, figureHeight, figureSize } from './figures.js';
 import { drawBubble } from './sprites.js';
 
-const NUM = '"Share Tech Mono", ui-monospace, Consolas, monospace';
-const TEXT = 'Manrope, system-ui, sans-serif';
-const HERO_AIM = '#f2b632';
+const FONT = '"Lilita One", Nunito, system-ui, sans-serif';
+const PAPER = '#fffdf6';
+const HERO_AIM = '#f0a91b';
 const ENEMY_AIM = '#e5482d';
 const BLOCKED = '#a9b4b7';
+const HERO = { foot: '#1fb3a2', rim: '#0c6d62', glow: '#35dccb', hp: '#1fb3a2' };
+const ENEMY = { foot: '#e0523a', rim: '#8f2614', glow: '#ff8a6d', hp: '#e0523a' };
 const BUBBLE_TEXT = { heal: ['HP', '#1c8a4c'], mp: ['MP', '#1f66c4'], buff: ['ATK, MAG +20%', '#b87400'] };
-const BLOCK_HEIGHT = 1.3; // metres
-const FLOOR_DEPTH = 0.8; // the arena is a slab this thick
-const SEE_THROUGH = 0.3;
+const SEE_THROUGH = 0.3; // an obstacle that hides someone
+const PEEK = 0.45; // a figure that hides another one
+const GLIDE = 0.38; // seconds for a zoom
+const FOOT = 0.12; // metres: the plastic foot under a figure
 const circle = (c, r, n = 48) => Array.from({ length: n }, (_, i) => [c.x + r * Math.cos((i / n) * Math.PI * 2), c.y + r * Math.sin((i / n) * Math.PI * 2)]);
 const corners = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
 
@@ -38,6 +41,7 @@ function hull(points) {
 }
 
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+const smooth = (t) => t * t * (3 - 2 * t);
 const angleTo = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
 
 export class View {
@@ -52,14 +56,17 @@ export class View {
   activeId = null;
   shake = 0;
   camera = new Camera();
+  focus = null; // the unit in close-up, by id; null shows the whole arena
+  gliding = false; // the camera is on its way
+  dim = 0; // how dark the arena is around the acting character, and how dark it should be
+  dimGoal = 0;
+  covers = []; // places on the screen where buttons lie over the arena: left, right, top, bottom
   clock = 0;
 
   constructor(canvas) {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.resizer = new ResizeObserver(() => this.resize());
-    this.resizer.observe(canvas.parentElement);
     let last = performance.now();
     const frame = (now) => {
       this.step(Math.min(0.05, (now - last) / 1000) * this.speed);
@@ -72,8 +79,13 @@ export class View {
   setBattle(battle) {
     this.battle = battle;
     this.blocks = null;
+    this.board = new Board(battle.world, battle.index);
+    this.focus = null;
+    this.lookId = (this.lookId || 0) + 1;
+    this.gliding = false;
+    this.dim = this.dimGoal = 0;
     this.units = battle.units.map((u) => ({
-      id: u.id, stats: u.stats, name: u.name, r: u.r, x: u.x, y: u.y, hp: u.hp, shownHp: u.hp, buff: 0,
+      id: u.id, stats: u.stats, name: u.name, r: u.r, x: u.x, y: u.y, hp: u.hp, shownHp: u.hp, buff: 0, alpha: 1,
       facing: u.side === 'hero' ? 0 : Math.PI, flash: 0, fade: u.hp > 0 ? 1 : 0,
     }));
     this.bubbles = [];
@@ -81,32 +93,68 @@ export class View {
     this.effects = [];
     this.setReach(null);
     this.aim = this.path = this.activeId = null;
-    this.resize();
+    if (this.place) this.layout(this.place);
   }
 
   // ---- Layout ----
 
-  resize() {
-    const box = this.canvas.parentElement.getBoundingClientRect();
-    if (!box.width || !box.height) return;
+  // `place`: the screen (w, h), the part left free for the whole arena (safe), where a character in close-up stands and
+  // how many pixels a metre is there (near), and whether the field stands upright (turned).
+  layout(place) {
+    this.place = place;
+    const { w, h } = place;
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.w = box.width;
-    this.h = box.height;
-    this.canvas.width = Math.round(box.width * this.dpr);
-    this.canvas.height = Math.round(box.height * this.dpr);
+    if (this.w !== w || this.h !== h || this.canvas.width !== Math.round(w * this.dpr)) {
+      this.w = w;
+      this.h = h;
+      this.canvas.width = Math.round(w * this.dpr);
+      this.canvas.height = Math.round(h * this.dpr);
+    }
     if (!this.battle) return;
-    const tall = Math.max(...this.units.map(figureHeight));
-    this.camera.fit(this.battle.world, box.width, box.height, Math.min(28, box.width * 0.03), tall, FLOOR_DEPTH);
-    this.refreshCamera();
+    this.camera.turned = place.turned;
+    const tall = Math.min(2.4, Math.max(...this.units.map(figureHeight)));
+    this.wide = this.camera.wide(this.battle.world, place.safe, tall);
+    if (!this.gliding) this.#point(this.#goal());
   }
 
-  // Repaints everything that is kept as a picture. Call it after the camera has moved.
-  refreshCamera() {
-    const { middle } = this.camera;
-    this.scale = this.camera.project(middle.x, middle.y).s;
-    this.#paintGround();
+  // The shot that belongs to the current focus.
+  #goal() {
+    if (this.focus === null) return this.wide;
+    const { near } = this.place;
+    const shot = this.camera.near(this.units[this.focus], near, near.scale);
+    // The middle of the figure lands on the spot, not its feet.
+    return { ...shot, atY: near.y + 0.8 * Math.sin(shot.tilt) * near.scale };
+  }
+
+  #point(shot) {
+    this.camera.set(shot);
+    this.moving = true; // for this frame: paint directly, keep no pictures
+    this.ground = this.reachLayer = null;
+    this.scale = this.camera.project(shot.x, shot.y).s;
     this.#buildBlocks();
-    if (this.reach) this.setReach(this.reach);
+  }
+
+  // Zooms in on a unit, or out to the whole arena (null). Clicks count while it moves.
+  look(focus, seconds = GLIDE) {
+    const id = ++this.lookId;
+    this.focus = focus;
+    const from = this.camera.shot;
+    const goal = this.#goal();
+    const still = Object.keys(goal).every((key) => typeof goal[key] !== 'number' || Math.abs(goal[key] - from[key]) < 1e-3);
+    if (still || this.calm || !seconds) {
+      this.gliding = false;
+      if (!still) this.#point(goal);
+      this.onSettled?.();
+      return Promise.resolve();
+    }
+    this.gliding = true;
+    return this.tween(seconds, (t) => {
+      if (id !== this.lookId) return; // another look has taken over
+      this.#point(between(from, this.#goal(), t));
+      if (t < 1) return;
+      this.gliding = false;
+      this.onSettled?.();
+    }, smooth);
   }
 
   // The floor point under the pointer.
@@ -147,6 +195,53 @@ export class View {
     return figureCovers(u.stats.icon, (clientX - feet.x) / size, (clientY - feet.y) / size, this.units[u.id].left);
   }
 
+  // Where a figure's head is on the screen, and how close a press has to be to mean it.
+  #headOf(u) {
+    const feet = this.toClient(u);
+    const { s } = this.camera.project(u.x, u.y);
+    return { x: feet.x, y: feet.y - 0.68 * figureHeight(u) * s, r: Math.max(14, 0.45 * s) };
+  }
+
+  // The enemy behind a larger one that a press on this spot means. Someone hidden can be picked by the head, which shows
+  // through the figure in front.
+  peekAt(clientX, clientY) {
+    return this.units.find((u) => {
+      if (!u.hidden || u.hp <= 0 || u.stats.side !== 'enemy') return false;
+      const head = this.#headOf(u);
+      return Math.hypot(clientX - head.x, clientY - head.y) <= head.r;
+    })?.id;
+  }
+
+  // Finds figures that others hide almost completely. The ones in front turn see-through.
+  #findHidden(dt) {
+    const living = this.units.filter((u) => u.hp > 0).map((u) => {
+      const { x, y, s } = this.camera.project(u.x, u.y);
+      return { u, x, y, size: figureSize(u) * s, h: figureHeight(u) * s, w: u.r * 1.3 * s, depth: this.camera.depth(u.x, u.y) };
+    });
+    const infront = new Set();
+    for (const a of living) {
+      const over = living.filter((b) => b.depth > a.depth && Math.abs(a.x - b.x) < a.w + b.w && a.y > b.y - b.h && a.y - a.h < b.y);
+      a.u.hidden = false;
+      if (!over.length) continue;
+      let seen = 0;
+      let all = 0;
+      const by = new Set();
+      for (let i = -2; i <= 2; i++) {
+        for (let k = 0.08; k < 1; k += 0.12) {
+          const [px, py] = [a.x + i * 0.4 * a.w, a.y - k * a.h];
+          if (!figureCovers(a.u.stats.icon, (px - a.x) / a.size, (py - a.y) / a.size, a.u.left)) continue;
+          all++;
+          const b = over.find((c) => figureCovers(c.u.stats.icon, (px - c.x) / c.size, (py - c.y) / c.size, c.u.left));
+          if (b) by.add(b.u);
+          else seen++;
+        }
+      }
+      a.u.hidden = seen < all * 0.4;
+      if (a.u.hidden) by.forEach((u) => infront.add(u));
+    }
+    for (const u of this.units) u.alpha += ((infront.has(u) ? PEEK : 1) - u.alpha) * Math.min(1, dt * 10);
+  }
+
   #layer() {
     const c = document.createElement('canvas');
     c.width = this.canvas.width;
@@ -181,86 +276,67 @@ export class View {
       const path = new Path2D();
       for (const p of [a, b, c, d]) path.lineTo(p.x, p.y);
       path.closePath();
-      sides.push({ path, depth: ay + by, front: Math.abs(bx - ax) / (Math.hypot(bx - ax, by - ay) || 1) });
+      sides.push({ path, depth: camera.depth(ax, ay) + camera.depth(bx, by), front: Math.abs(b.x - a.x) / (Math.hypot(b.x - a.x, b.y - a.y) || 1) });
     });
     return sides.sort((a, b) => a.depth - b.depth);
   }
 
-  #paintGround() {
-    const [canvas, g] = this.#layer();
-    const { world, index } = this.battle;
-    const { bounds } = world;
-    const px = this.scale;
-    drawContours(g, this.w, this.h, 4 + index, 'rgba(143,233,224,.13)');
-    for (const { path, front } of this.#sides(world.polygon, -FLOOR_DEPTH, 0)) {
-      g.fillStyle = g.strokeStyle = front > 0.5 ? '#6f8784' : '#5a706d';
-      g.lineWidth = 1;
-      g.fill(path);
-      g.stroke(path);
-    }
-    const floor = this.#onFloor(world.polygon);
-    g.fillStyle = '#dde2df';
-    g.fill(floor);
-    g.save();
-    g.clip(floor);
-    const metre = 41; // the contour pattern is made for this many pixels
-    const place = (x, y) => {
-      const p = this.camera.project(bounds.x + x / metre, bounds.y + y / metre);
-      return [p.x, p.y];
-    };
-    drawContours(g, bounds.w * metre, bounds.h * metre, 31 + index, 'rgba(16,20,24,.10)', 0.05, place);
-    // One small cross per 2 metres, to judge distance by eye.
-    g.strokeStyle = 'rgba(16,20,24,.28)';
-    g.lineWidth = Math.max(0.8, 0.03 * px);
-    for (let x = bounds.x + 2; x < bounds.x + bounds.w; x += 2) {
-      for (let y = bounds.y + 2; y < bounds.y + bounds.h; y += 2) {
-        g.stroke(this.#onFloor([[x - 0.12, y], [x + 0.12, y]], false));
-        g.stroke(this.#onFloor([[x, y - 0.12], [x, y + 0.12]], false));
-      }
-    }
+  #paintGround(g) {
+    const corner = [[0, 0], [this.w, 0], [this.w, this.h], [0, this.h]].map(([x, y]) => this.camera.unproject(x, y));
+    const range = (key) => [Math.min(...corner.map((p) => p[key])) - 3, Math.max(...corner.map((p) => p[key])) + 3];
+    const [left, right] = range('x');
+    const [top, bottom] = range('y');
+    this.board.paint(g, {
+      onFloor: (...args) => this.#onFloor(...args),
+      sides: (...args) => this.#sides(...args),
+      seen: { left, right, top, bottom },
+      w: this.w, h: this.h,
+    });
     // Shadows of the obstacles.
-    g.fillStyle = 'rgba(12,15,18,.26)';
+    const { world } = this.battle;
+    g.fillStyle = 'rgba(30,14,4,.25)';
     for (const base of [...world.boxes.map(corners), ...world.posts.map((p) => circle(p, p.r))]) {
-      g.fill(this.#onFloor(hull([...base, ...base.map(([x, y]) => [x + 0.55, y + 0.35])])));
+      g.fill(this.#onFloor(hull([...base, ...base.map(([x, y]) => [x + 0.3, y + 0.2])])));
     }
-    g.restore();
-    g.lineJoin = 'round';
-    g.lineWidth = Math.max(2, 0.1 * px);
-    g.strokeStyle = '#35dccb';
-    g.stroke(floor);
-    this.ground = canvas;
   }
 
   // The obstacles, drawn between the figures so that each can stand in front or behind.
   #buildBlocks() {
     const { world } = this.battle;
+    const { camera } = this;
+    const front = (points) => Math.max(...points.map((p) => camera.depth(...p)));
     const shapes = [
       // A unit beside a box is drawn first: only the side of the box that leans over it can cover it.
-      ...world.boxes.map((b) => ({ base: corners(b), y: b.y + b.h })),
-      ...world.posts.map((p) => ({ base: circle(p, p.r, 28), y: p.y, round: true })),
+      ...world.boxes.map((b) => ({ base: corners(b), middle: [b.x + b.w / 2, b.y + b.h / 2], kind: 'box' })),
+      ...world.posts.map((p) => ({ base: circle(p, p.r, 28), middle: [p.x, p.y], kind: 'post' })),
     ];
-    this.blocks = shapes.map(({ base, y, round }, i) => {
-      const outline = hull(base.flatMap(([bx, by]) => [0, BLOCK_HEIGHT].map((z) => {
-        const p = this.camera.project(bx, by, z);
+    this.blocks = shapes.map(({ base, middle: [cx, cy], kind }, i) => {
+      const outlineOf = (points, low, high) => hull(points.flatMap(([bx, by]) => [low, high].map((z) => {
+        const p = camera.project(bx, by, z);
         return [p.x, p.y];
       })));
-      const whole = new Path2D();
-      outline.forEach((p) => whole.lineTo(...p));
-      whole.closePath();
-      return {
-        y,
-        outline,
-        alpha: this.blocks?.[i]?.alpha ?? 1,
+      const outline = outlineOf(base, 0, BLOCK_HEIGHT);
+      const step = BLOCK_HEIGHT / LAYERS[kind].length;
+      const layers = LAYERS[kind].map(({ colors, inset }, n) => {
+        const points = base.map(([x, y]) => {
+          const k = 1 + inset / Math.hypot(x - cx, y - cy);
+          return [cx + (x - cx) * k, cy + (y - cy) * k];
+        });
+        const whole = new Path2D();
         // A round side in one piece, because many narrow ones would show seams.
-        sides: round ? [{ path: whole, front: 1 }] : this.#sides(base, 0, BLOCK_HEIGHT),
-        top: this.#onFloor(base, true, BLOCK_HEIGHT),
-      };
+        if (kind === 'post') {
+          for (const p of outlineOf(points, n * step, (n + 1) * step)) whole.lineTo(...p);
+          whole.closePath();
+        }
+        return { colors, sides: kind === 'post' ? [{ path: whole, front: 1 }] : this.#sides(points, n * step, (n + 1) * step), top: this.#onFloor(points, true, (n + 1) * step) };
+      });
+      return { depth: kind === 'box' ? front(base) : camera.depth(cx, cy), outline, layers, alpha: this.blocks?.[i]?.alpha ?? 1 };
     });
   }
 
   // Shows where the active unit can still walk.
   setReach(reach) {
-    this.reach = reach;
+    this.reach = null;
     this.reachLayer = null;
     if (!reach?.cells.length) return;
     // Each square between four neighbouring cells gets the part that is inside the area.
@@ -275,13 +351,10 @@ export class View {
       if (![i - 1, i + 1, i - reach.cols, i + reach.cols].some((n) => inside.has(n))) inside.delete(i);
     }
     const { bounds } = this.battle.world;
-    const area = new Path2D();
-    const edge = new Path2D();
+    const areas = [];
+    const edges = [];
     const { cols } = reach;
-    const spot = (col, row) => {
-      const p = this.camera.project(bounds.x + (col + 0.5) * CELL, bounds.y + (row + 0.5) * CELL);
-      return [p.x, p.y];
-    };
+    const spot = (col, row) => [bounds.x + (col + 0.5) * CELL, bounds.y + (row + 0.5) * CELL];
     const seen = new Set();
     for (const { i } of reach.cells) {
       for (const n of [i, i - 1, i - cols, i - cols - 1]) {
@@ -302,22 +375,34 @@ export class View {
             cuts.push(cut);
           }
         });
-        shape.forEach((p, k) => (k ? area.lineTo(...p) : area.moveTo(...p)));
-        area.closePath();
-        for (let k = 0; k + 1 < cuts.length; k += 2) {
-          edge.moveTo(...cuts[k]);
-          edge.lineTo(...cuts[k + 1]);
-        }
+        if (shape.length > 2) areas.push(shape);
+        for (let k = 0; k + 1 < cuts.length; k += 2) edges.push([cuts[k], cuts[k + 1]]);
       }
     }
-    const [canvas, g] = this.#layer();
-    g.fillStyle = 'rgba(53,220,203,.36)';
+    this.reach = { areas, edges };
+  }
+
+  #paintReach(g) {
+    const area = new Path2D();
+    const edge = new Path2D();
+    const place = (path, points, closed) => {
+      points.forEach(([x, y], k) => {
+        const p = this.camera.project(x, y);
+        if (k) path.lineTo(p.x, p.y);
+        else path.moveTo(p.x, p.y);
+      });
+      if (closed) path.closePath();
+    };
+    for (const shape of this.reach.areas) place(area, shape, true);
+    for (const line of this.reach.edges) place(edge, line);
+    g.save();
+    g.fillStyle = 'rgba(38,178,160,.34)';
     g.fill(area);
-    g.strokeStyle = '#078277';
-    g.lineWidth = Math.max(1.5, 0.08 * this.scale);
+    g.strokeStyle = '#0e7f72';
+    g.lineWidth = 3;
     g.lineCap = 'round';
     g.stroke(edge);
-    this.reachLayer = canvas;
+    g.restore();
   }
 
   // ---- Animation helpers ----
@@ -337,6 +422,7 @@ export class View {
 
   step(dt) {
     this.clock += dt;
+    this.moving = false;
     for (const tw of [...this.tweens]) {
       tw.t = Math.min(1, tw.t + dt / tw.seconds);
       tw.update(tw.curve(tw.t));
@@ -354,8 +440,17 @@ export class View {
     this.texts = this.texts.filter((t) => t.age < 1.2);
     this.effects = this.effects.filter((e) => (e.age += dt) < e.life);
     this.shake = Math.max(0, this.shake - dt * 3);
-    if (this.battle && this.ground) this.#fadeBlocks(dt);
-    if (this.battle && this.ground) this.draw();
+    this.dim += (this.dimGoal - this.dim) * (this.calm ? 1 : Math.min(1, dt * 12));
+    if (!this.battle || !this.camera.shot) return;
+    // A close-up follows its character.
+    if (this.focus !== null && !this.gliding) {
+      const { x, y } = this.units[this.focus];
+      const { shot } = this.camera;
+      if (Math.abs(x - shot.x) + Math.abs(y - shot.y) > 1e-4) this.#point(this.#goal());
+    }
+    this.#findHidden(dt);
+    this.#fadeBlocks(dt);
+    this.draw();
   }
 
   // Plays events in order. `onEvent` runs as each one lands, so the panels stay in step.
@@ -378,7 +473,7 @@ export class View {
         const by = this.units[e.by];
         u.hp = e.hp;
         u.flash = 1;
-        this.say(u, String(e.damage), u.stats.side === 'hero' ? '#c22b14' : '#101418', 0.85);
+        this.say(u, String(e.damage), u.stats.side === 'hero' ? '#c22b14' : INK, 0.85);
         if (e.hp <= 0) this.say(u, 'KO', '#c22b14', 0.7, 1.25);
         if (e.hp > 0) u.facing = angleTo(u, by);
         if (!this.calm) this.shake = Math.min(1, 0.25 + e.damage / 500);
@@ -432,7 +527,7 @@ export class View {
     const target = this.units[e.targets[0]];
     const look = ability.shape === 'single' ? target : aim;
     if (Math.hypot(look.x - u.x, look.y - u.y) > 0.05) u.facing = angleTo(u, look);
-    this.say(u, ability.name, '#101418', ability.kind === 'ult' ? 0.62 : 0.46, 0.8);
+    this.say(u, ability.name, INK, ability.kind === 'ult' ? 0.62 : 0.46, 0.8);
     const color = u.stats.side === 'hero' ? (ability.kind === 'ult' ? '#f2b632' : '#12b8aa') : ENEMY_AIM;
     if (ability.kind === 'ult') {
       this.effects.push({ kind: 'charge', x: u.x, y: u.y, r: u.r, color, age: 0, life: 0.55 });
@@ -467,7 +562,7 @@ export class View {
     ];
     for (const block of this.blocks) {
       const hides = hiding.some(({ u, w, h }) => {
-        if (u.y >= block.y) return false;
+        if (this.camera.depth(u.x, u.y) >= block.depth) return false;
         const { x, y, s } = this.camera.project(u.x, u.y);
         return [0, 0.33, 0.66, 1].some((k) => [-1, 0, 1].some((side) => insidePolygon(block.outline, x + side * w * s, y - k * h * s)));
       });
@@ -495,12 +590,11 @@ export class View {
   // The part of the aim that lies on the floor, under the figures.
   #drawAimFloor(g) {
     const { ability, caster, aim, sight } = this.aim;
-    const px = this.scale;
     g.save();
     if (ability.range !== undefined) {
-      g.strokeStyle = 'rgba(16,20,24,.55)';
-      g.lineWidth = Math.max(1, 0.05 * px);
-      g.setLineDash([0.22 * px, 0.16 * px]);
+      g.strokeStyle = '#5a4a35';
+      g.lineWidth = 2;
+      g.setLineDash([9, 7]);
       g.save();
       g.clip(this.#onFloor(this.battle.world.polygon));
       g.stroke(this.#onFloor(circle(caster, ability.range + (ability.shape === 'single' ? caster.r : 0), 96)));
@@ -510,16 +604,16 @@ export class View {
     if (ability.shape !== 'single') {
       const area = this.#areaPath(ability, caster, aim);
       // The whole shape in grey, then the part that is not behind cover in colour.
-      g.fillStyle = 'rgba(16,20,24,.2)';
+      g.fillStyle = 'rgba(51,33,15,.2)';
       g.fill(area);
       g.save();
       g.clip(this.#outlinePath(sight));
-      g.globalAlpha = 0.55;
+      g.globalAlpha = 0.6;
       g.fillStyle = caster.side === 'hero' ? HERO_AIM : ENEMY_AIM;
       g.fill(area);
       g.restore();
-      g.strokeStyle = '#101418';
-      g.lineWidth = Math.max(1.2, 0.06 * px);
+      g.strokeStyle = INK;
+      g.lineWidth = 2.5;
       g.stroke(area);
     }
     g.restore();
@@ -532,7 +626,7 @@ export class View {
     for (const t of shielded) this.#blockedMark(g, caster, t);
     for (const t of blocked) {
       this.#bracket(g, t, BLOCKED, true);
-      this.#text(g, 'Blocked', t.x, t.y, figureHeight(t) + 0.85, 0.36, '#3b474f', TEXT);
+      this.#text(g, 'Blocked', t.x, t.y, figureHeight(t) + 0.55, 0.36, '#3b474f');
     }
   }
 
@@ -557,7 +651,7 @@ export class View {
     const arm = 0.24 * s;
     g.save();
     g.lineCap = 'round';
-    for (const [color, width] of [['#f4f7f5', 0.2], ['#101418', 0.09]]) {
+    for (const [color, width] of [[PAPER, 0.2], [INK, 0.09]]) {
       g.strokeStyle = color;
       g.lineWidth = width * s;
       g.setLineDash([0.18 * s, 0.2 * s]);
@@ -580,10 +674,10 @@ export class View {
     const room = 0.14 + (still ? 0 : Math.sin(this.clock * 6) * 0.04);
     const w = (u.r + 0.1 + room) * s;
     const top = y - (figureHeight(u) + room) * s;
-    const bottom = y + (u.r * 0.65 + room) * s;
+    const bottom = y + (u.r * this.camera.cos + room) * s + 14; // below the HP bar
     const arm = 0.3 * s;
     g.save();
-    for (const [stroke, width] of [['#101418', 0.17], [color, 0.09]]) {
+    for (const [stroke, width] of [[INK, 0.17], [color, 0.09]]) {
       g.strokeStyle = stroke;
       g.lineWidth = Math.max(width > 0.1 ? 3.5 : 1.8, width * s);
       g.beginPath();
@@ -623,7 +717,7 @@ export class View {
         return [p.x, p.y - 0.8 * p.s];
       };
       g.lineCap = 'round';
-      for (const [color, width] of [['#101418', 0.2], [e.color, 0.12]]) {
+      for (const [color, width] of [[INK, 0.2], [e.color, 0.12]]) {
         g.strokeStyle = color;
         g.lineWidth = width * px;
         g.beginPath();
@@ -635,7 +729,7 @@ export class View {
       const { x, y, s } = this.camera.project(e.x, e.y);
       g.translate(x, y - 0.8 * s);
       g.scale(s, s);
-      g.rotate(e.angle);
+      g.rotate(this.camera.turned ? e.angle - Math.PI / 2 : e.angle);
       g.globalAlpha = 1 - t;
       g.strokeStyle = '#fff';
       g.lineCap = 'round';
@@ -652,69 +746,93 @@ export class View {
     g.restore();
   }
 
-  // The round space a unit takes on the floor. This circle, not the figure, is what the rules use.
+  // The plastic foot of a figure. It is exactly the round space a unit takes, and what the rules use.
   #drawFeet(g, u) {
     const active = u.id === this.activeId && u.hp > 0;
-    const hero = u.stats.side === 'hero';
-    const { s } = this.camera.project(u.x, u.y);
+    const color = u.stats.side === 'hero' ? HERO : ENEMY;
     g.save();
-    g.globalAlpha = u.fade;
+    g.globalAlpha = u.fade * this.#veil(u);
     if (u.buff > 0) {
-      g.fillStyle = 'rgba(242,182,50,.55)';
+      g.fillStyle = 'rgba(242,182,50,.7)';
       g.fill(this.#onFloor(circle(u, u.r + 0.25)));
     }
-    g.fillStyle = 'rgba(12,15,18,.3)';
-    g.fill(this.#onFloor(circle({ x: u.x + 0.12, y: u.y + 0.06 }, u.r)));
-    g.fillStyle = hero ? 'rgba(53,220,203,.35)' : 'rgba(255,106,77,.35)';
-    g.strokeStyle = hero ? '#0d8d81' : '#d23f20';
-    g.lineWidth = Math.max(1.5, 0.08 * s);
-    const space = this.#onFloor(circle(u, u.r - 0.04));
-    g.fill(space);
-    g.stroke(space);
     if (active) {
-      const pulse = this.calm ? 0.5 : 0.5 + Math.sin(this.clock * 4) * 0.5;
-      g.lineWidth = Math.max(2, 0.1 * s);
-      g.stroke(this.#onFloor(circle(u, u.r + 0.16 + pulse * 0.1)));
+      const pulse = this.calm ? 0.05 : 0.06 * Math.sin(this.clock * 4);
+      const glow = this.#onFloor(circle(u, u.r + 0.19 + pulse));
+      g.fillStyle = 'rgba(255,253,246,.55)';
+      g.strokeStyle = color.glow;
+      g.lineWidth = 3;
+      g.fill(glow);
+      g.stroke(glow);
     }
+    const base = circle(u, u.r, 28);
+    const foot = new Path2D();
+    for (const p of hull(base.flatMap(([x, y]) => [0, FOOT].map((z) => {
+      const q = this.camera.project(x, y, z);
+      return [q.x, q.y];
+    })))) foot.lineTo(...p);
+    foot.closePath();
+    g.fillStyle = g.strokeStyle = color.rim;
+    g.lineWidth = 1.5;
+    g.fill(foot);
+    g.stroke(foot);
+    const top = this.#onFloor(base, true, FOOT);
+    g.fillStyle = color.foot;
+    g.fill(top);
+    g.stroke(top);
     g.restore();
+  }
+
+  // Anyone behind a button of the menu turns see-through, so the buttons stay easy to read.
+  #veil(u) {
+    if (!this.covers.length || u.id === this.activeId) return 1;
+    const { x, y, s } = this.camera.project(u.x, u.y);
+    const [w, h] = [u.r * 1.3 * s, figureHeight(u) * s];
+    return this.covers.some((c) => x - w < c.right && x + w > c.left && y - h < c.bottom && y + 0.4 * s > c.top) ? SEE_THROUGH : 1;
   }
 
   #drawFigure(g, u) {
     const { x, y, s } = this.camera.project(u.x, u.y);
     // Facing straight up or down the screen keeps the side it had.
-    const across = Math.cos(u.facing);
+    const across = this.camera.turned ? Math.sin(u.facing) : Math.cos(u.facing);
     if (Math.abs(across) > 0.1) u.left = across < 0;
     g.save();
-    g.globalAlpha = u.fade;
-    drawFigure(g, u.stats.icon, x, y, figureSize(u) * s, { left: u.left, flash: u.flash });
+    g.globalAlpha = u.fade * u.alpha * this.#veil(u);
+    drawFigure(g, u.stats.icon, x, y, figureSize(u) * s, { left: u.left, flash: u.flash, density: this.dpr });
     g.restore();
+    this.#drawHp(g, u);
   }
 
+  // Under the feet, so it never hides a face.
   #drawHp(g, u) {
     if (u.hp <= 0) return;
     const { x, y, s } = this.camera.project(u.x, u.y);
-    const w = Math.max(22, Math.max(1.1, u.r * 2) * s);
-    const h = Math.max(3, 0.12 * s);
-    const top = Math.max(2, y - (figureHeight(u) + 0.38) * s);
-    g.fillStyle = '#101418';
-    g.fillRect(x - w / 2 - 1, top - 1, w + 2, h + 2);
-    g.fillStyle = u.stats.side === 'hero' ? '#35dccb' : '#ff6a4d';
-    g.fillRect(x - w / 2, top, (w * Math.max(0, u.shownHp)) / u.stats.HP, h);
+    const wide = u.r / 0.45;
+    const w = Math.max(28 * wide, Math.min(72 * wide, s * 0.95 * wide));
+    const top = y + u.r * this.camera.cos * s + 4;
+    g.save();
+    g.globalAlpha = this.#veil(u);
+    g.fillStyle = INK;
+    g.fillRect(x - w / 2 - 2, top - 2, w + 4, 10);
+    g.fillStyle = u.stats.side === 'hero' ? HERO.hp : ENEMY.hp;
+    g.fillRect(x - w / 2, top, (w * Math.max(0, u.shownHp)) / u.stats.HP, 6);
+    g.restore();
   }
 
   // Text `up` metres above a floor point, centred, and always inside the canvas.
-  #text(g, text, x, y, up, size, color, font, halo = '#f4f7f5') {
+  #text(g, text, x, y, up, size, color) {
     const spot = this.camera.project(x, y);
-    const px = Math.max(11, size * this.scale);
+    const px = Math.max(15, 24 * size, Math.min(size * this.scale, size * 44));
     g.save();
-    g.font = `${font === NUM ? 400 : 800} ${px}px ${font}`;
+    g.font = `400 ${px}px ${FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    g.lineWidth = Math.max(3, px * 0.22);
-    g.strokeStyle = halo;
-    const sx = Math.max(30, Math.min(this.w - 30, spot.x));
-    const sy = Math.max(12, Math.min(this.h - 12, spot.y - up * spot.s));
+    g.lineWidth = Math.max(4, px * 0.24);
+    g.strokeStyle = PAPER;
+    const half = g.measureText(text).width / 2 + 4;
+    const sx = Math.max(half, Math.min(this.w - half, spot.x));
+    const sy = Math.max(this.place.safe.y - 8, Math.min(this.h - 12, spot.y - up * spot.s));
     g.strokeText(text, sx, sy);
     g.fillStyle = color;
     g.fillText(text, sx, sy);
@@ -724,11 +842,30 @@ export class View {
   draw() {
     const { g } = this;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    g.fillStyle = '#7a4a2c';
+    g.fillRect(0, 0, this.canvas.width, this.canvas.height);
     if (this.shake > 0) g.translate(Math.sin(this.clock * 90) * this.shake * 5, Math.cos(this.clock * 70) * this.shake * 4);
-    g.drawImage(this.ground, 0, 0);
-    if (this.reachLayer && !this.aim) g.drawImage(this.reachLayer, 0, 0);
-    g.scale(this.dpr, this.dpr);
+    const showReach = this.reach && !this.aim;
+    if (this.moving) {
+      g.scale(this.dpr, this.dpr);
+      this.#paintGround(g);
+      if (showReach) this.#paintReach(g);
+    } else {
+      // While the camera rests, the floor is painted once and kept.
+      if (!this.ground) {
+        const [canvas, layer] = this.#layer();
+        this.#paintGround(layer);
+        this.ground = canvas;
+      }
+      g.drawImage(this.ground, 0, 0);
+      if (showReach && !this.reachLayer) {
+        const [canvas, layer] = this.#layer();
+        this.#paintReach(layer);
+        this.reachLayer = canvas;
+      }
+      if (showReach) g.drawImage(this.reachLayer, 0, 0);
+      g.scale(this.dpr, this.dpr);
+    }
 
     if (this.aim) this.#drawAimFloor(g);
     if (this.path) this.#drawPath(g);
@@ -738,14 +875,24 @@ export class View {
 
     // Everything that stands up, far to near.
     const standing = [
-      ...this.blocks.map((b) => ({ y: b.y, draw: () => this.#drawBlock(g, b) })),
-      ...this.bubbles.map((b) => ({ y: b.y, draw: () => this.#drawBubble(g, b) })),
-      ...units.map((u) => ({ y: u.y, draw: () => this.#drawFigure(g, u) })),
+      ...this.blocks.map((b) => ({ depth: b.depth, draw: () => this.#drawBlock(g, b) })),
+      ...this.bubbles.map((b) => ({ depth: this.camera.depth(b.x, b.y), draw: () => this.#drawBubble(g, b) })),
+      ...units.map((u) => ({ depth: this.camera.depth(u.x, u.y), draw: () => this.#drawFigure(g, u) })),
     ];
-    for (const { draw } of standing.sort((a, b) => a.y - b.y)) draw();
+    for (const { draw } of standing.sort((a, b) => a.depth - b.depth)) draw();
+
+    // While the cards are out the arena is darker, and the acting character stays bright.
+    if (this.dim > 0.01) {
+      g.fillStyle = `rgba(40,22,10,${this.dim})`;
+      g.fillRect(-10, -10, this.w + 20, this.h + 20);
+      const acting = units.find((u) => u.id === this.activeId);
+      if (acting) {
+        this.#drawFeet(g, acting);
+        this.#drawFigure(g, acting);
+      }
+    }
 
     for (const e of this.effects) if (e.kind === 'shot' || e.kind === 'slash') this.#drawEffect(g, e);
-    for (const u of units) this.#drawHp(g, u);
     if (this.aim) this.#drawAimMarks(g);
     if (this.path) {
       const end = this.path.points.at(-1);
@@ -756,28 +903,55 @@ export class View {
       g.lineWidth = Math.max(1.5, 0.09 * this.scale);
       g.stroke(this.#onFloor(circle(end, this.path.r)));
       g.restore();
-      this.#text(g, `${this.path.length.toFixed(1)} m`, end.x, end.y, 0.75, 0.44, '#065e56', NUM);
+      this.#text(g, `${this.path.length.toFixed(1)} m`, end.x, end.y, 0.75, 0.44, '#065e56');
     }
     for (const t of this.texts) {
       g.globalAlpha = Math.min(1, (1.2 - t.age) * 3);
-      this.#text(g, t.text, t.x, t.y, t.up + (this.calm ? 0.3 : Math.min(0.7, t.age * 2.4)), t.size, t.color, /^[+\d]/.test(t.text) ? NUM : TEXT);
+      this.#text(g, t.text, t.x, t.y, t.up + (this.calm ? 0.3 : Math.min(0.7, t.age * 2.4)), t.size, t.color);
       g.globalAlpha = 1;
     }
   }
 
   #drawBlock(g, block) {
+    if (block.alpha > 0.99) return this.#paintBlock(g, block);
+    // See-through as a whole: painted aside first, so its layers do not show through each other.
+    this.aside ??= document.createElement('canvas');
+    const xs = block.outline.map((p) => p[0]);
+    const ys = block.outline.map((p) => p[1]);
+    const x = Math.max(0, Math.floor(Math.min(...xs)) - 4);
+    const y = Math.max(0, Math.floor(Math.min(...ys)) - 4);
+    const w = Math.min(this.w, Math.ceil(Math.max(...xs)) + 4) - x;
+    const h = Math.min(this.h, Math.ceil(Math.max(...ys)) + 4) - y;
+    if (w <= 0 || h <= 0) return;
+    this.aside.width = w * this.dpr;
+    this.aside.height = h * this.dpr;
+    const side = this.aside.getContext('2d');
+    side.scale(this.dpr, this.dpr);
+    side.translate(-x, -y);
+    this.#paintBlock(side, block);
     g.save();
     g.globalAlpha = block.alpha;
+    g.drawImage(this.aside, x, y, w, h);
+    g.restore();
+  }
+
+  #paintBlock(g, { layers }) {
+    g.save();
     g.lineJoin = 'round';
-    for (const { path, front } of block.sides) {
-      g.fillStyle = front > 0.5 ? '#2c383e' : '#222c31';
-      g.fill(path);
+    g.lineWidth = 1;
+    for (const { colors: [top, light, dark, rim], sides, top: lid } of layers) {
+      for (const { path, front } of sides) {
+        g.fillStyle = g.strokeStyle = front > 0.5 ? light : dark;
+        g.fill(path);
+        g.stroke(path);
+      }
+      g.fillStyle = top;
+      g.fill(lid);
+      g.strokeStyle = rim;
+      g.lineWidth = 2;
+      g.stroke(lid);
+      g.lineWidth = 1;
     }
-    g.fillStyle = '#5a6b73';
-    g.fill(block.top);
-    g.strokeStyle = '#75888f';
-    g.lineWidth = 1.5;
-    g.stroke(block.top);
     g.restore();
   }
 
@@ -797,10 +971,10 @@ export class View {
     g.lineCap = g.lineJoin = 'round';
     const px = this.scale;
     const line = this.#onFloor(points.map((p) => [p.x, p.y]), false);
-    for (const [color, width, dash] of [['#e9f7f4', 0.2, []], ['#065e56', 0.09, [0.2, 0.2]]]) {
+    for (const [color, width, dash] of [[PAPER, 0.2, []], ['#065e56', 0.09, [0.2, 0.2]]]) {
       g.strokeStyle = color;
-      g.lineWidth = Math.max(width * 10, width * px);
-      g.setLineDash(dash.map((d) => d * px));
+      g.lineWidth = Math.max(width * 14, Math.min(width * 60, width * px));
+      g.setLineDash(dash.map((d) => d * Math.min(60, px)));
       g.stroke(line);
     }
     g.setLineDash([]);

@@ -1,21 +1,16 @@
-// The panels around the battlefield. All text goes in with textContent.
-import { EFFECTS, STATS, effectIcon, statIcon } from './icons.js';
-import { drawSprite } from './sprites.js';
-
-const LOCK_LABELS = { free: 'Free aim (Q)', lock: 'Lock on (Q)' };
-
-// What to do next while aiming. `foes`: someone can be locked on. `usable`: the action would hit someone.
-export const AIM_HINTS = {
-  use: { text: 'Click to use.', foes: true, usable: true },
-  cycle: { text: 'Click to use. Tab: next target.', foes: true, usable: true },
-  empty: { text: 'No enemy inside. Aim at one.', foes: true },
-  cover: { text: 'Behind cover. Move for a clear line, or Wait.' },
-  range: { text: 'No enemy in range. Cancel to move, or Wait.' },
-};
+// Everything on top of the battlefield: the cards, the turn order, the party, hints and panels. It also works out where
+// the battlefield may use the screen. Texts and numbers come from our own data files.
+import { faceOf } from './figures.js';
+import { EFFECTS, STATS, effectIcon, signHtml, statIcon } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
-const KIND = { attack: 'Attack', magic: 'Magic', skill: 'Skill', ult: 'Ultimate' };
-const SHAPE = { single: 'Single target', circle: 'Circle', line: 'Line', fan: 'Fan' };
+export const KIND = { attack: 'Attack', magic: 'Magic', skill: 'Skill', ult: 'Ultimate' };
+
+// How far an ability reaches: to its target or the middle of its circle. Lines and fans start at the character, so it is their length.
+const reachOf = (a) => a.range ?? a.length ?? a.radius;
+const shapeText = (a) => ({ single: 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: `Circle, ${a.radius} m radius` })[a.shape];
+const costOf = (a) => (a.mp ? [a.mp, 'MP'] : a.cp ? [a.cp, 'CP'] : null);
+const costText = (a) => costOf(a)?.join(' ') ?? (a.kind === 'ult' ? 'Full gauge' : '+1 CP');
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -59,21 +54,12 @@ function ultRing() {
   return ring;
 }
 
-// How far each weapon sticks out, in body radii. Unit and weapon are centred together, to fill the ring.
-const REACH = { sword: 1.75, spear: 2.2, bow: 1.6 };
-
-function portrait(stats, size) {
-  const c = el('canvas', 'portrait');
-  c.width = c.height = size * 2;
-  const radius = size * 0.62;
-  drawSprite(c.getContext('2d'), stats, size - (radius * ((REACH[stats.icon] ?? 1) - 1)) / 2, size, radius, stats.side === 'hero' ? 0 : Math.PI);
-  return c;
-}
-
 export class Hud {
   constructor(handlers) {
     this.handlers = handlers;
-    this.portraits = new Map();
+    this.zoom = true; // the setting in the Controls panel
+    this.side = 1; // 1: the cards fan out to the right of the character, -1: to the left
+    $('signs').innerHTML = `<b>Signs on the cards</b><p>${[['single', 'One enemy'], ['line', 'Line'], ['fan', 'Fan'], ['circle', 'Circle']].map(([k, t]) => `<span>${signHtml(k)}${t}</span>`).join('')}</p><p><span>${signHtml('ATK')}Power, uses ATK</span><span>${signHtml('MAG')}Power, uses MAG</span></p>`;
     $('lock').addEventListener('click', handlers.toggleLock);
     $('confirm').addEventListener('click', handlers.confirm);
     $('cancel').addEventListener('click', handlers.cancel);
@@ -82,13 +68,6 @@ export class Hud {
       if (this.pinned != null && !e.target.closest?.('#cards .hero, #statpop')) this.closeStats();
     });
     addEventListener('pointermove', (e) => (this.mouse = { x: e.clientX, y: e.clientY }));
-    addEventListener('resize', () => {
-      if (!this.battle) return;
-      this.closeStats();
-      this.foe(null);
-      this.#reserveHint();
-    });
-    document.fonts?.addEventListener('loadingdone', () => this.battle && this.#reserveHint());
   }
 
   setBattle(battle, total) {
@@ -104,32 +83,37 @@ export class Hud {
     this.shown = battle.units.map((u) => ({ hp: u.hp, mp: u.mp, ult: u.ult, buff: u.buff }));
     this.shown.cp = battle.cp;
     this.refresh();
-    this.#reserveHint();
   }
 
-  // Keeps room for the tallest aiming hint at this window width, so the arena never moves while aiming.
-  #reserveHint() {
-    const bar = document.querySelector('.hintbar');
-    const trial = el('div', 'trial');
-    trial.style.width = `${bar.clientWidth}px`;
-    for (const u of this.battle.units.filter((v) => v.side === 'hero')) {
-      for (const a of u.abilities) {
-        for (const { text, foes, usable } of Object.values(AIM_HINTS)) {
-          const copy = bar.cloneNode(true);
-          copy.style.minHeight = '0';
-          copy.querySelector('#hint').textContent = `${this.describe(a, u)} ${text}`;
-          copy.querySelector('#aimbar').hidden = false;
-          copy.querySelector('#lock').hidden = !foes;
-          copy.querySelector('#lock').textContent = LOCK_LABELS.free;
-          copy.querySelector('#confirm').hidden = !usable;
-          trial.append(copy);
-        }
-      }
-    }
-    document.body.append(trial);
-    const tallest = Math.max(...[...trial.children].map((c) => c.getBoundingClientRect().height));
-    trial.remove();
-    bar.style.minHeight = `${Math.max(52, Math.ceil(tallest))}px`;
+  // Sorts out the screen. Returns what the battlefield needs, see View.layout().
+  layout() {
+    const [w, h] = [innerWidth, innerHeight];
+    const phone = w < 700;
+    const narrow = !phone && w < 1080; // the bar at the bottom goes above the party, because it does not fit beside it
+    this.phone = phone;
+    for (const [name, on] of Object.entries({ phone, narrow, mid: !phone && w < 1250, unzoomed: !this.zoom })) document.body.classList.toggle(name, on);
+    const cards = $('cards').offsetHeight + $('cp').offsetHeight + 7; // the party, with the Combat Points above it
+    document.body.style.setProperty('--cptop', `${$('cards').offsetHeight + (phone ? 13 : 17)}px`);
+    document.body.style.setProperty('--cardtop', `${cards + (phone ? 12 : 18)}px`);
+    const top = phone ? 80 : 96;
+    // Below the field: the party, and the bar while someone aims, or the round buttons when the zoom is off.
+    const low = phone ? cards + 12 + 122 : narrow ? cards + 18 + (this.zoom ? 78 : 92) : cards + (w < 1250 ? 56 : 42);
+    const safe = { x: phone ? 6 : 18, y: top, w: w - (phone ? 12 : 36), h: Math.max(80, h - top - low) };
+    // In close-up: the free part between the top row and the hint. The cards get a size that fits, so none can leave the screen.
+    const t = phone ? 76 : 82;
+    const b = phone || narrow ? h - cards - 58 : h - cards - 16;
+    const H = Math.max(120, b - t);
+    // Beside the character: the cards on one side, the tiles on the other. A narrow window gets a smaller character.
+    const gap = narrow && w < 1000 ? 78 : 118;
+    const tile = narrow && w < 1000 ? 156 : 180;
+    const x = Math.min(w * 0.7, w - gap - tile - 12); // from the edge on the side of the cards; the tiles need the other side
+    const cw = phone ? Math.min(92, (w - 20) / 4) : Math.min(158, (x - gap - 22) / 4.05, H / 2);
+    const room = H - cw * 1.4 - 58; // above the cards on a phone
+    const near = phone
+      ? { x: w / 2, y: t + room * 0.52, scale: Math.max(24, Math.min(74, room / 2.1)) }
+      : { x: this.side > 0 ? w - x : x, y: (t + b) / 2, scale: Math.min(narrow && w < 1000 ? 88 : 136, H / 3.4) };
+    this.place = { w, h, cards, safe, near, cw, gap, tile, bottom: b, turned: phone };
+    return this.place;
   }
 
   #card(u) {
@@ -140,7 +124,7 @@ export class Hud {
     card.setAttribute('aria-describedby', 'statpop');
     // The Ultimate gauge is a ring around the portrait, so it does not read as a third HP or MP bar.
     const gauge = el('div', 'gauge');
-    gauge.append(ultRing(), portrait(u.stats, 96), el('span', 'tag'), el('span', 'ultn'));
+    gauge.append(ultRing(), faceOf(u.stats.icon, 64), el('span', 'tag'));
     card.append(gauge);
     // One bar for both: HP is the top half with its number above, MP the bottom half with its number below.
     const vitals = el('div', 'vitals');
@@ -151,8 +135,8 @@ export class Hud {
       row.append(statIcon(key.toUpperCase()), el('span'));
       return row;
     });
+    mp.firstChild.after(el('div', 'pins')); // the buffs, in the place Jerry settled in v0.0.11
     vitals.append(hp, track, mp);
-    vitals.append(el('div', 'pins'));
     card.append(vitals);
     // Hover or keyboard focus peeks at the stats; a click or tap keeps them open.
     card.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && this.#peek(u.id, true));
@@ -195,7 +179,7 @@ export class Hud {
     return open;
   }
 
-  // The stats popup: beside the card, or above it when the cards sit under the arena.
+  // The stats popup, above the card.
   #stats() {
     const pop = $('statpop');
     const id = this.peeked ?? this.pinned ?? null;
@@ -234,21 +218,22 @@ export class Hud {
     }
     const card = $('cards').querySelector(`[data-id="${id}"]`).getBoundingClientRect();
     const { offsetWidth: w, offsetHeight: h } = pop;
-    const beside = card.left > w + 16 && card.left > innerWidth / 2 && innerWidth > 900;
-    const x = beside ? card.left - w - 10 : card.left + card.width / 2 - w / 2;
-    const y = beside ? card.top : card.top - h - 10;
-    // Beside the cards, it stays above the action buttons.
-    const bottom = beside ? $('actions').getBoundingClientRect().top : innerHeight;
+    const x = card.left + card.width / 2 - w / 2;
+    const y = card.top - h - 10;
     pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x))}px`;
-    pop.style.top = `${Math.max(8, Math.min(bottom - h - 8, y))}px`;
+    pop.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y))}px`;
   }
 
   // An enemy's name, HP and stats, beside it in the arena. No unit: hide it.
-  // `box`: where the enemy's figure is on the screen, as its middle, half its width (r) and half its height (h). `avoid`: the same for the acting hero. `note`: why it cannot be hit.
-  foe(u, box, { brief = false, note = '', avoid } = {}) {
+  // `box`: where the enemy's figure is on the screen, as its middle, half its width (r) and half its height (h).
+  // `avoid`: the same for others the panel should not hide, each with `weight`. `note`: why it cannot be hit.
+  // On a phone, while aiming, it goes into the bar at the bottom, because a panel would cover someone.
+  foe(u, box, { brief = false, note = '', avoid = [], aiming = false, next = '' } = {}) {
     const pop = $('foepop');
-    pop.hidden = !u;
-    if (!u) return;
+    const inBar = Boolean(u && aiming && this.phone);
+    if (aiming || inBar) this.#foeInBar(inBar ? u : null, note || next);
+    pop.hidden = !u || inBar;
+    if (pop.hidden) return;
     const track = el('div', 'track');
     const fill = el('i');
     fill.style.width = `max(2px, ${(100 * u.hp) / u.stats.HP}%)`;
@@ -263,17 +248,28 @@ export class Hud {
       stats.append(item);
     }
     pop.replaceChildren(el('h2', '', u.name), hp, track, ...(note ? [el('p', '', note)] : []), ...(brief ? [] : [stats]));
-    // To the side if possible, away from the markers above and below the enemy. It must not hide the acting hero.
     const { offsetWidth: w, offsetHeight: h } = pop;
-    const arena = $('field').getBoundingClientRect();
-    const side = box.r + 10;
-    const spots = [[box.x + side, box.y - h / 2], [box.x - side - w, box.y - h / 2], [box.x - w / 2, box.y - box.h - 26 - h], [box.x - w / 2, box.y + box.h + 20]]
-      .map(([x, y]) => ({ x: Math.max(4, Math.min(arena.right - w - 4, x)), y: Math.max(arena.top + 4, Math.min(arena.bottom - h - 4, y)) }));
+    const { safe } = this.place;
+    const top = safe.y - 6;
+    const bottom = Math.min(innerHeight - this.place.cards - 20, this.place.bottom);
+    const away = 10;
+    const spots = [];
+    for (const dy of [0, -0.6, 0.6, -1.1, 1.1]) for (const x of [box.x + box.r + away, box.x - box.r - away - w]) spots.push([x, box.y - h / 2 + dy * h]);
+    for (const dx of [0, -0.5, 0.5]) for (const y of [box.y - box.h - away - h, box.y + box.h + away + 16]) spots.push([box.x - w / 2 + dx * w, y]);
+    const others = [{ ...box, weight: 6 }, ...avoid, ...this.covers().map((c) => ({ x: (c.left + c.right) / 2, y: (c.top + c.bottom) / 2, r: (c.right - c.left) / 2, h: (c.bottom - c.top) / 2, weight: 2 }))];
     const hidden = (spot, b) => Math.max(0, Math.min(spot.x + w, b.x + b.r) - Math.max(spot.x, b.x - b.r)) * Math.max(0, Math.min(spot.y + h, b.y + b.h) - Math.max(spot.y, b.y - b.h));
-    const cost = (spot) => hidden(spot, box) * 2 + hidden(spot, avoid);
-    const best = spots.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    const best = spots
+      .map(([x, y]) => ({ x: Math.max(4, Math.min(innerWidth - w - 4, x)), y: Math.max(top, Math.min(bottom - h, y)) }))
+      .map((spot, i) => ({ ...spot, cost: i + others.reduce((sum, b) => sum + b.weight * hidden(spot, b), 0) }))
+      .reduce((a, b) => (b.cost < a.cost ? b : a));
     pop.style.left = `${best.x}px`;
     pop.style.top = `${best.y}px`;
+  }
+
+  #foeInBar(u, note) {
+    if (!u) return void ($('hint').textContent = this.aimHint);
+    const name = el('b', '', u.name);
+    $('hint').replaceChildren(name, statIcon('HP'), `${Math.ceil(u.hp)}/${u.stats.HP}${note ? `. ${note}` : ''}`);
   }
 
   // Keeps the numbers in step with the animation, not with the rules engine.
@@ -307,7 +303,7 @@ export class Hud {
       card.classList.toggle('ko', s.hp <= 0);
       const tag = card.querySelector('.tag');
       tag.textContent = s.hp <= 0 ? 'KO' : '';
-      // Buffs sit under the bar, each with its turns left.
+      // Buffs sit under the bar, before the MP number, each with its turns left.
       const pins = card.querySelector('.pins');
       pins.replaceChildren();
       pins.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';
@@ -319,28 +315,29 @@ export class Hud {
       const full = { hp: u.stats.HP, mp: u.stats.MP };
       for (const key of ['hp', 'mp']) {
         card.querySelector(`.track .${key}`).style.width = s[key] > 0 ? `max(2px, ${(100 * s[key]) / full[key]}%)` : '0';
-        card.querySelector(`.num.${key} span`).textContent = Math.floor(s[key]);
+        card.querySelector(`.num.${key} > span`).textContent = Math.floor(s[key]);
       }
       const ult = this.#ultPercent(u.id);
       const gauge = card.querySelector('.gauge');
       gauge.classList.toggle('ready', ult >= 100);
       gauge.querySelector('.fill').style.strokeDasharray = `${ult} 100`;
-      gauge.querySelector('.ultn').textContent = ult >= 100 ? 'ULT' : `${ult}%`;
       gauge.title = ult >= 100 ? 'Ultimate ready' : `Ultimate gauge ${ult}%`;
       // The card shows no name, so screen readers get it here. Everyone else finds it in the stats popup.
       const state = s.hp <= 0 ? 'KO' : [`HP ${Math.floor(s.hp)} of ${full.hp}`, `MP ${Math.floor(s.mp)} of ${full.mp}`, gauge.title, pins.title].filter(Boolean).join(', ');
       card.setAttribute('aria-label', `${u.name}: ${state}`);
     }
+    // The bar at the bottom fits beside the party, which can grow with its numbers.
+    document.body.style.setProperty('--partyw', `${$('cards').offsetWidth + 40}px`);
     const max = battle.rules.cp.max;
-    $('cp').replaceChildren(cpSword(shown.cp, max));
-    $('cpn').textContent = `${shown.cp}/${max}`;
+    $('cp').replaceChildren(cpSword(shown.cp, max), el('span', '', `${shown.cp}/${max}`));
+    $('cp').setAttribute('aria-label', `Combat Points: ${shown.cp} of ${max}`);
     this.#stats();
   }
 
-  // Now + the next 8 turns. `percent` previews where the active unit would land.
-  // With no action chosen, that is where Wait would put it.
+  // Now + the next turns. `percent`: the delay of the action chosen or pointed at. Without one, the character's own next
+  // turn is not known yet and is left out.
   // Shape tells the sides apart. Only the active unit's own next turn is moved out of line.
-  queue(percent = this.battle.active.side === 'hero' ? this.battle.waitPercent() : 100) {
+  queue(percent = this.battle.active.side === 'hero' ? null : 100) {
     const { battle } = this;
     const list = $('queue');
     const before = new Map([...this.rows].map(([key, item]) => [key, item.getBoundingClientRect()]));
@@ -357,13 +354,14 @@ export class Hud {
     };
     add(battle.active, 'Now', 'now');
     let marked = false;
-    for (const t of battle.forecast(percent)) {
+    const count = innerWidth < 800 && !this.phone ? 6 : innerWidth < 1000 ? 7 : 8;
+    for (const t of battle.forecast(percent ?? 100, 24).filter((t) => percent !== null || t.id !== battle.activeId).slice(0, count)) {
       const mine = t.id === battle.activeId && !marked;
       if (mine) marked = true;
       add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : '');
     }
     // A slow action can land beyond the list; show it at the end.
-    if (!marked && battle.active.hp > 0) add(battle.active, this.#ticks(battle.active, percent), 'mine');
+    if (percent !== null && !marked && battle.active.hp > 0) add(battle.active, this.#ticks(battle.active, percent), 'mine');
     list.replaceChildren(...rows.values());
     this.rows = rows;
     if (calm.matches) return;
@@ -387,71 +385,178 @@ export class Hud {
   }
 
   #queueRow(u) {
-    if (!this.portraits.has(u.key)) this.portraits.set(u.key, portrait(u.stats, 30).toDataURL());
     const item = el('li');
-    const img = el('img');
-    img.src = this.portraits.get(u.key);
-    img.alt = u.side === 'hero' ? 'Ally' : 'Enemy';
-    item.append(img, el('b', '', u.name), el('span'));
+    item.title = u.name;
+    item.setAttribute('aria-label', `${u.name}, ${u.side === 'hero' ? 'ally' : 'enemy'}`);
+    item.append(faceOf(u.stats.icon, 34), el('span'));
     return item;
   }
 
-  actions(selected) {
+  // ---- The menu around the character in turn ----
+
+  #entries() {
     const { battle } = this;
     const unit = battle.active;
-    const enabled = unit?.side === 'hero' && !battle.result && selected !== undefined;
-    const list = unit?.side === 'hero' ? unit.abilities : battle.units[0].abilities;
-    const buttons = list.map((a, i) => {
-      const reason = enabled ? battle.blockedReason(unit, a) : null;
-      const cost = a.mp ? `${a.mp} MP` : a.cp ? `${a.cp} CP` : a.kind === 'ult' ? 'Full gauge' : '+1 CP';
-      const b = this.#button(i + 1, KIND[a.kind], enabled ? a.name : '', reason || cost);
-      b.disabled = !enabled || Boolean(reason);
-      b.classList.add(a.kind);
-      b.classList.toggle('on', selected === a.id);
-      b.setAttribute('aria-pressed', String(selected === a.id));
-      b.addEventListener('click', () => this.handlers.choose(a.id));
-      this.#previewOnHover(b, a.delay);
+    const gauge = this.#ultPercent(unit.id);
+    return [
+      ...unit.abilities.map((a) => {
+        const reason = battle.blockedReason(unit, a);
+        return { kind: a.kind, title: KIND[a.kind], ability: a, reason, note: reason && a.kind === 'ult' ? `${gauge}% full` : reason || costText(a), go: () => this.handlers.choose(a.id) };
+      }),
+      { kind: 'move', key: 'M', title: 'Move', left: unit.moveLeft > 0.05 ? `${unit.moveLeft.toFixed(1)} m` : '', reason: unit.moveLeft > 0.05 ? null : 'No walking left', note: unit.moveLeft > 0.05 ? `${unit.moveLeft.toFixed(1)} m left` : 'No walking left', go: this.handlers.move },
+      { kind: 'wait', key: 5, title: 'Wait', note: 'Ends the turn', delay: battle.waitPercent(), go: this.handlers.wait },
+      ...(this.zoom ? [{ kind: 'field', key: 6, title: 'Whole field', note: 'Zoom out', go: this.handlers.field }] : []),
+    ];
+  }
+
+  // Shows the cards around the character, or round buttons at the bottom when the zoom is off.
+  menu(show) {
+    const box = $('actions');
+    const entries = show ? this.#entries() : [];
+    const key = show ? `${this.battle.turns} ${this.zoom}` : null;
+    box.className = `${this.zoom ? 'cards' : 'dock'} ${show ? '' : 'off'} ${show && key !== this.dealt ? 'intro' : ''}`;
+    // The cards are dealt once per turn. After a look at the whole field they are simply back.
+    if (show) this.dealt = key;
+    box.replaceChildren(...entries.map((entry, i) => (this.zoom ? this.#actionCard(entry, i) : this.#round(entry, i))));
+    return show && this.zoom;
+  }
+
+  // Where the buttons lie over the arena.
+  covers() {
+    if ($('actions').classList.contains('off')) return [];
+    return [...$('actions').children].map((b) => {
+      const { left, top, width, height } = { left: b.offsetLeft, top: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight };
+      return { left: left - 4, right: left + width + 4, top: top - 8, bottom: top + height + 4 };
+    });
+  }
+
+  #actionCard(entry, i) {
+    const { w, near, cw, gap, tile, bottom } = this.place;
+    const { phone, side } = this;
+    const b = this.#button(entry, i);
+    const key = phone ? '' : `<span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
+    const put = (left, top, width, height) => Object.assign(b.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    if (entry.ability) {
+      const a = entry.ability;
+      const h = cw * 1.4;
+      const n = i - 1.5;
+      const left = phone ? 7 + (i * (w - 14 - cw)) / 3 : side > 0 ? near.x + gap + i * cw * 0.98 : near.x - gap - cw - (3 - i) * cw * 0.98;
+      put(left, (phone ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (phone ? 2 : 7), cw, h);
+      b.style.setProperty('--turn', `${n * (phone ? 2.5 : 5)}deg`);
+      b.style.setProperty('--cw', `${cw}px`);
+      const cost = costOf(a);
+      const short = cost && (a.mp ? this.battle.active.mp : this.battle.cp) < cost[0];
+      b.innerHTML = `<span class="in"><span class="art">${signHtml(entry.kind)}</span><span class="big">${entry.title}</span>
+        <span class="facts"><span>${signHtml(a.shape)}${reachOf(a)}<i>m</i></span><span>${signHtml(a.stat)}${a.power}</span></span>
+        ${cost ? `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>` : ''}${key}</span>`;
       return b;
-    });
-    const percent = enabled ? battle.waitPercent() : 60;
-    const wait = this.#button(5, 'Wait', 'End turn', enabled ? `Next ${this.#ticks(unit, percent)}` : '');
-    wait.disabled = !enabled;
-    wait.classList.add('wait');
-    wait.addEventListener('click', this.handlers.wait);
-    this.#previewOnHover(wait, percent);
-    $('actions').replaceChildren(...buttons, wait);
-  }
-
-  // Pointing at a button previews its next turn. The buttons are rebuilt on every choice, and a new one can
-  // appear under a mouse that has not moved. That must not hide the chosen action.
-  #previewOnHover(b, percent) {
-    b.addEventListener('pointerenter', (e) => {
-      const moved = e.clientX !== this.mouse?.x || e.clientY !== this.mouse?.y;
-      if (moved && !b.disabled) this.queue(percent);
-    });
-    b.addEventListener('pointerleave', () => !b.disabled && this.handlers.previewDefault());
-  }
-
-  #button(key, title, name, note) {
-    const b = el('button');
-    b.type = 'button';
-    b.append(el('kbd', '', key), el('b', '', title), el('span', 'nm', name), el('span', 'note', note));
+    }
+    const tw = phone ? (w - 26) / 3 : tile;
+    const th = phone ? 46 : 50;
+    b.classList.add('tile');
+    if (phone) put(7 + (i - 4) * (tw + 6), bottom - th - 2, tw, th);
+    else put(side > 0 ? near.x - gap - tw : near.x + gap, near.y + (i - 5.5) * (th + 10) + 5, tw, th);
+    b.innerHTML = `<span class="in">${key}<span class="big">${entry.title}</span>${entry.left ? `<small>${entry.left}</small>` : ''}</span>`;
     return b;
   }
 
-  describe(a, unit) {
-    const size = { single: `${a.range} m`, circle: `${a.radius} m radius, reach ${a.range} m`, line: `${a.length} m long`, fan: `${a.radius} m, ${a.angle}°` }[a.shape];
-    return `${a.name}: ${SHAPE[a.shape].toLowerCase()}, ${size}. ${a.power}% ${a.stat}, next turn ${this.#ticks(unit, a.delay)}.`;
+  #round(entry, i) {
+    const b = this.#button(entry, i);
+    b.innerHTML = `<span class="ic">${signHtml(entry.kind)}</span><span class="t">${entry.title}</span><span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
+    return b;
   }
 
-  hint(text, aiming = null) {
-    this.aiming = Boolean(aiming);
+  #button(entry, i) {
+    const b = el('button', entry.kind);
+    const a = entry.ability;
+    b.type = 'button';
+    b.style.setProperty('--n', i);
+    if (entry.reason) b.setAttribute('aria-disabled', 'true');
+    b.setAttribute('aria-label', a ? `${entry.title}: ${a.name}, ${entry.note}. ${shapeText(a)}, range ${reachOf(a)} m, power ${a.power}` : `${entry.title}: ${entry.note}`);
+    // Wait has no later step that could show the new turn order, so pointing at it does.
+    const look = () => {
+      this.tell(entry);
+      if (entry.kind === 'wait') this.queue(entry.delay);
+    };
+    const leave = () => {
+      this.handlers.turnHint();
+      if (entry.kind === 'wait') this.queue();
+    };
+    b.addEventListener('click', () => {
+      if (entry.reason) return this.tell(entry);
+      entry.go();
+    });
+    b.addEventListener('focus', () => b.matches(':focus-visible') && look());
+    b.addEventListener('blur', () => b.isConnected && !b.parentElement.classList.contains('off') && leave());
+    // A new card can appear under a mouse that has not moved. That is not pointing at it.
+    b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && (e.clientX !== this.mouse?.x || e.clientY !== this.mouse?.y) && look());
+    b.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && b.isConnected && !b.parentElement.classList.contains('off') && leave());
+    return b;
+  }
+
+  // What a card does or why it cannot be used, in the hint at the bottom. By key as by click.
+  tell(entry) {
+    if (typeof entry === 'string') entry = this.#entries().find((e) => (e.ability?.id ?? e.kind) === entry);
+    const a = entry.ability;
+    this.hint('');
+    $('hint').append(el('b', '', a ? a.name : entry.title), ` ${entry.note}${a ? `. ${shapeText(a)}` : ''}`);
+  }
+
+  // The chosen action cuts across the screen while the camera pulls back. It blocks no click and adds no waiting.
+  cutIn(ability) {
+    if (calm.matches || !this.zoom) return;
+    const cut = $('cut');
+    cut.className = ability.kind;
+    cut.replaceChildren(el('i'), el('b', '', ability.name));
+    cut.getBoundingClientRect(); // starts the animation again
+    cut.classList.add('go');
+  }
+
+  // ---- The bar at the bottom ----
+
+  #bar(plain, what = '', small = '', icon = '') {
+    $('bar').className = plain ? 'plain' : '';
+    $('what').innerHTML = icon && signHtml(icon);
+    if (what) $('what').append(el('span', '', what));
+    if (small) $('what').lastChild.append(el('small', '', small));
+  }
+
+  #buttons({ back = '', key = '', lock = null, use = null }) {
+    $('cancel').hidden = !back;
+    $('cancel').replaceChildren(back, el('kbd', '', key));
+    $('lock').hidden = lock === null;
+    $('lock').replaceChildren(lock ? 'Free aim' : 'Lock on', el('kbd', '', 'Q'));
+    $('confirm').hidden = use === null;
+    $('confirm').disabled = !use;
+  }
+
+  // Only a line of text.
+  hint(text) {
+    this.aiming = false;
+    this.#bar(true);
+    this.#buttons({});
     $('hint').textContent = text;
-    $('aimbar').hidden = !aiming;
-    if (!aiming) return;
-    $('lock').hidden = !aiming.canLock;
-    $('lock').textContent = aiming.lock ? LOCK_LABELS.free : LOCK_LABELS.lock;
-    $('confirm').hidden = !aiming.canConfirm;
+  }
+
+  // The whole field is in view, to walk or only to look, with a way back to the cards.
+  fieldBar(text, walking) {
+    this.hint(text);
+    this.#bar(false, walking ? 'Move' : 'Whole field', '', walking ? 'move' : 'field');
+    this.#buttons({ back: 'Back to actions', key: walking ? 'Esc' : '6' });
+  }
+
+  aim(ability, text, { lock, canLock, canConfirm }) {
+    this.aiming = true;
+    this.aimHint = text;
+    this.#bar(false, ability.name, costText(ability), ability.kind);
+    this.#buttons({ back: 'Back', key: 'Esc', lock: canLock ? lock : null, use: canConfirm });
+    $('hint').textContent = text;
+  }
+
+  setZoom(on) {
+    this.zoom = on;
+    $('zoom').setAttribute('aria-checked', on);
+    $('zoom').textContent = on ? 'On' : 'Off';
   }
 
   // One panel at a time: start, between battles, victory, defeat, help or error.
@@ -460,10 +565,9 @@ export class Hud {
     if (name) this.closeStats();
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
     $('overlay').hidden = !name;
-    document.body.classList.toggle('playing', !name || name === 'help');
     if (!name) return;
     const p = document.querySelector(`[data-panel="${name}"]`);
     if (details) p.querySelector('.details').textContent = details;
-    p.querySelector('button')?.focus({ preventScroll: true });
+    p.querySelector('button:not(#zoom)')?.focus({ preventScroll: true });
   }
 }

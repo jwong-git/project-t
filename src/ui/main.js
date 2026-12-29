@@ -6,7 +6,7 @@ import { sightOutline } from '../engine/geometry.js';
 import { CELL } from '../engine/pathing.js';
 import { createRng } from '../engine/rng.js';
 import { aimAt } from '../engine/shapes.js';
-import { AIM_HINTS, Hud } from './hud.js';
+import { Hud } from './hud.js';
 import { View } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,9 +18,47 @@ let reach = null;
 let aiming = null; // { ability, lock, foes, index }
 let pointer = null; // the spot pointed at, see pointAt
 let mouse = null; // where the mouse rests on the screen, to look again when units have moved
+let walking = false; // Move was chosen: only then a press on the ground walks there
+let closeUp = true; // whether the character in turn is shown in close-up, with the cards, or the whole field
 let touchPoint = null; // on touch screens, the first tap previews and the second confirms
 
-const hud = new Hud({ choose, wait: doWait, toggleLock, confirm: confirmAim, cancel, help: toggleHelp, previewDefault });
+const hud = new Hud({ choose, move: startMove, wait: doWait, field: wholeField, toggleLock, confirm: confirmAim, cancel, help: toggleHelp, turnHint });
+
+// Fits everything to the window: first the panels, then the battlefield around them.
+function layout() {
+  if (!battle) return;
+  view.layout(hud.layout());
+  if (mode === 'move') showMenu();
+  if (mode === 'move' || mode === 'aim') settle();
+}
+addEventListener('resize', () => {
+  hud.closeStats();
+  layout();
+});
+document.fonts?.addEventListener('loadingdone', layout);
+
+// The camera has stopped: what lies under a resting mouse is new.
+function settle() {
+  if (mode !== 'move' && mode !== 'aim') return;
+  refreshPointer();
+  if (mode === 'move') updatePointer();
+  showFoe();
+}
+view.onSettled = settle;
+
+const zoomedIn = () => hud.zoom && closeUp;
+
+function showMenu() {
+  const near = hud.menu(!walking && (closeUp || !hud.zoom));
+  view.dimGoal = near ? 0.24 : 0;
+  view.covers = hud.covers();
+}
+
+function hideMenu() {
+  hud.menu(false);
+  view.dimGoal = 0;
+  view.covers = [];
+}
 
 function guard(fn) {
   return async (...args) => {
@@ -47,12 +85,14 @@ function setUpBattle(index, party) {
   battle = new Battle(data, index, structuredClone(party), createRng(seed));
   view.setBattle(battle);
   hud.setBattle(battle, data.battles.length);
+  hud.menu(false);
+  layout();
 }
 
 const startBattle = guard(async (index, party) => {
   hud.panel(null);
-  setUpBattle(index, party);
   mode = 'busy';
+  setUpBattle(index, party);
   await advance();
 });
 
@@ -65,12 +105,16 @@ async function advance() {
   reach = aiming = touchPoint = null;
   view.setReach(null);
   view.aim = view.path = null;
+  hideMenu();
   while (!battle.result) {
     await play(battle.nextTurn());
     hud.queue();
-    if (battle.active.side === 'hero') return enterMove();
-    hud.actions();
+    if (battle.active.side === 'hero') {
+      pickSide();
+      return enterMove();
+    }
     hud.hint(`${battle.active.name}'s turn.`);
+    await view.look(null);
     await view.wait(0.35);
     await enemyTurn();
   }
@@ -98,7 +142,6 @@ async function enemyTurn() {
 
 function finish() {
   mode = 'panel';
-  hud.actions();
   hud.hint('');
   if (battle.result === 'lose') hud.panel('defeat', `All heroes are down in battle ${battle.index + 1} of ${data.battles.length}.`);
   else if (battle.index + 1 === data.battles.length) hud.panel('victory', 'You cleared all three battles.');
@@ -110,28 +153,50 @@ function finish() {
 
 // ---- A hero's turn ----
 
-function enterMove() {
+// The cards fan out away from the nearest enemy, so the ground towards it stays free to click.
+function pickSide() {
+  const u = battle.active;
+  const gap = (v) => Math.hypot(v.x - u.x, v.y - u.y);
+  const nearest = battle.foesOf(u).sort((a, b) => gap(a) - gap(b))[0];
+  hud.side = nearest && nearest.x >= u.x ? -1 : 1;
+  view.layout(hud.layout());
+}
+
+// The start of a turn, and back again after each step: the cards, the whole field, or the ground in reach.
+function enterMove({ walk = false, field = false } = {}) {
   mode = 'move';
-  refreshPointer();
+  walking = walk;
+  closeUp = !walk && !field;
   aiming = touchPoint = null;
   view.aim = view.path = null;
   reach = battle.active.moveLeft > 0.05 ? battle.reach(battle.active.moveLeft, 2 * CELL) : null;
-  view.setReach(reach);
-  hud.actions(null);
+  view.setReach(walking ? reach : null);
+  showMenu();
   hud.queue();
-  moveHint();
-  updatePointer();
-  showFoe();
+  turnHint();
+  view.look(zoomedIn() ? battle.active.id : null);
+  settle();
 }
 
-function moveHint() {
-  const left = battle.active.moveLeft;
-  hud.hint(`${battle.active.name}'s turn. ${left > 0.05 ? `Click the ground to move (${left.toFixed(1)} m left), or pick` : 'Pick'} an action.`);
+function turnHint() {
+  if (mode !== 'move') return;
+  const byTouch = touch || hud.phone;
+  if (walking) hud.fieldBar(`${byTouch ? 'Tap' : 'Click'} the ground to walk, ${battle.active.moveLeft.toFixed(1)} m left.`, true);
+  else if (!closeUp) hud.fieldBar(`${byTouch ? 'Tap' : 'Point at'} an enemy to see its stats.`, false);
+  else hud.hint('Choose an action.');
 }
 
-function previewDefault() {
-  if (mode === 'move') hud.queue();
-  if (mode === 'aim') hud.queue(aiming.ability.delay);
+// Shows the ground in reach. A walk uses up metres and not the turn, so Move can be chosen again and an action can follow.
+function startMove() {
+  if (mode !== 'move' && mode !== 'aim') return;
+  if (battle.active.moveLeft > 0.05) enterMove({ walk: true });
+  else if (mode === 'move') hud.tell('move');
+}
+
+// Between the cards and the whole field, to look around.
+function wholeField() {
+  if (mode !== 'move' && mode !== 'aim') return;
+  if (hud.zoom) enterMove({ field: mode === 'aim' || closeUp });
 }
 
 const doMove = guard(async (path) => {
@@ -139,7 +204,10 @@ const doMove = guard(async (path) => {
   showFoe();
   view.path = null;
   view.setReach(null);
+  hideMenu();
+  hud.hint('');
   await play(battle.move(path));
+  // After a walk the cards come back.
   enterMove();
 });
 
@@ -148,7 +216,7 @@ const endTurnWith = guard(async (events) => {
   showFoe();
   view.aim = view.path = null;
   view.setReach(null);
-  hud.actions();
+  hideMenu();
   hud.hint('');
   await play(events);
   await advance();
@@ -156,7 +224,7 @@ const endTurnWith = guard(async (events) => {
 
 function doWait() {
   if (mode !== 'move' && mode !== 'aim') return;
-  hud.queue(); // the pointer may still show another action
+  hud.queue(battle.waitPercent());
   endTurnWith(battle.wait());
 }
 
@@ -164,16 +232,18 @@ function choose(id) {
   if (mode !== 'move' && mode !== 'aim') return;
   if (mode === 'aim' && aiming.ability.id === id) return confirmAim();
   const ability = battle.active.abilities.find((a) => a.id === id);
-  if (!ability || battle.blockedReason(battle.active, ability)) return;
+  if (!ability) return;
+  if (battle.blockedReason(battle.active, ability)) return mode === 'move' ? hud.tell(id) : undefined;
+  if (mode === 'move') hud.cutIn(ability);
   mode = 'aim';
-  refreshPointer();
+  hideMenu();
   view.path = touchPoint = null;
   const foes = battle.lockable(battle.active, ability);
   aiming = { ability, foes, lock: foes.length > 0, index: 0 };
   looking = false;
-  hud.actions(id);
   hud.queue(ability.delay);
   updateAim();
+  view.look(null);
 }
 
 // What the battlefield shows while someone aims: the shape, who it hits and what is behind cover.
@@ -200,12 +270,13 @@ function updateAim() {
   aiming.blocked = battle.inCover(unit, ability);
   const picture = aimPicture(unit, ability, aim);
   view.aim = { ...picture, blocked: [...new Set([...aiming.blocked, ...picture.shielded])] };
-  const how = !targets.length
-    ? foes.length ? 'empty'
-      : aiming.blocked.length ? 'cover' : 'range'
-    : lock && foes.length > 1 ? 'cycle' : 'use';
+  const names = targets.map((t) => t.name).join(', ');
+  const use = touch || hud.phone ? 'Tap again to use.' : 'Click to use.';
+  const text = targets.length ? `Hits ${names}. ${use}${lock && foes.length > 1 && !hud.phone ? ' Tab: next target.' : ''}`
+    : foes.length ? 'No enemy inside. Aim at one.'
+      : aiming.blocked.length ? 'All enemies in range are behind cover. Go back to move, or Wait.' : 'No enemy in range. Go back and move closer, or Wait.';
   aiming.shownAs = { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 };
-  hud.hint(`${hud.describe(ability, unit)} ${AIM_HINTS[how].text}`, aiming.shownAs);
+  hud.aim(ability, text, aiming.shownAs);
   showFoe();
 }
 
@@ -234,8 +305,9 @@ function nextTarget(step) {
   updateAim();
 }
 
+// One step back: from aiming, from Move or from the whole field, to the cards.
 function cancel() {
-  if (mode === 'aim') enterMove();
+  if (mode === 'aim' || (mode === 'move' && !closeUp)) enterMove();
 }
 
 function toggleHelp() {
@@ -251,11 +323,15 @@ const HOVER_SLACK = 0.25; // metres around a body that still count as pressing i
 // What the pointer is on: a spot on the floor and the enemy there, if any. A figure hides the floor behind it, so pointing
 // at one means that enemy's own spot. If figures overlap, the one drawn there counts, front first. A finger gets more room around a figure,
 // as far as no hero can stand anyway.
+// While someone walks, the ground right beside a figure is ground.
 function pointAt(e, slack = HOVER_SLACK) {
+  if (walking && mode === 'move') slack = 0;
+  const hidden = battle.units[view.peekAt(e.clientX, e.clientY)];
+  if (hidden) return { x: hidden.x, y: hidden.y, foe: hidden };
   const near = battle.alive('enemy')
     .map((foe) => ({ foe, gap: Math.max(0, view.distanceTo(foe, e.clientX, e.clientY)), drawn: view.isDrawnAt(foe, e.clientX, e.clientY) }))
     .filter(({ gap }) => gap <= slack)
-    .sort((a, b) => a.gap - b.gap || b.drawn - a.drawn || b.foe.y - a.foe.y)[0];
+    .sort((a, b) => a.gap - b.gap || b.drawn - a.drawn || view.camera.depth(b.foe.x, b.foe.y) - view.camera.depth(a.foe.x, a.foe.y))[0];
   const spot = near?.gap === 0 ? { x: near.foe.x, y: near.foe.y } : view.toWorld(e.clientX, e.clientY);
   return { ...spot, foe: near?.foe };
 }
@@ -273,7 +349,8 @@ const isTarget = (foe) => (aiming.lock ? aiming.foes[aiming.index] === foe : aim
 const whyNot = (foe) => (mode !== 'aim' || aiming.foes.includes(foe) ? '' : aiming.blocked.includes(foe) ? 'Blocked' : 'Out of range');
 
 function refuse(foe) {
-  hud.hint(`${whyNot(foe) || 'Not in this aim'}: ${foe.name}. Pick another target, or cancel to move.`, aiming.shownAs);
+  hud.aim(aiming.ability, `${whyNot(foe) || 'Not in this aim'}: ${foe.name}. Pick another target, or go back.`, aiming.shownAs);
+  if (hud.phone) showFoe();
 }
 
 // The enemy under the pointer, or else the one the attack is locked on.
@@ -281,15 +358,22 @@ function showFoe() {
   const choosing = mode === 'move' || mode === 'aim';
   const under = choosing && (touch ? touchPoint && touchFoe : looking && pointer?.foe);
   const foe = under || (mode === 'aim' && aiming.lock && aiming.foes[aiming.index]);
-  if (!foe) return hud.foe(null);
+  if (!foe || view.gliding) return hud.foe(null, null, { aiming: mode === 'aim' });
   // While aiming, only the name and HP show unless the mouse asks for more, so other targets stay visible.
-  hud.foe(foe, view.figureBox(foe, HOVER_SLACK), { brief: mode === 'aim' && (touch || !under), note: whyNot(foe), avoid: view.figureBox(battle.active, HOVER_SLACK) });
+  const box = (u) => view.figureBox(u, HOVER_SLACK);
+  hud.foe(foe, box(foe), {
+    brief: mode === 'aim' && (touch || !under),
+    note: whyNot(foe),
+    aiming: mode === 'aim',
+    next: mode !== 'aim' ? '' : isTarget(foe) ? 'Tap again to use.' : 'Not in this aim',
+    avoid: battle.alive().filter((u) => u !== foe).map((u) => ({ ...box(u), weight: u === battle.active ? 3 : 1 })),
+  });
 }
 
 function updatePointer() {
   if (!pointer) return;
   if (mode === 'move') {
-    const path = reach?.pathTo(pointer);
+    const path = walking && reach?.pathTo(pointer);
     view.path = path && path.length > 0.05 ? { ...path, r: battle.active.r } : null;
   } else if (mode === 'aim') {
     if (aiming.lock) {
@@ -309,6 +393,8 @@ field.addEventListener('pointerdown', (e) => {
 field.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') return;
   touch = false;
+  // The browser also reports a mouse that rests while the screen changes under it.
+  if (mouse?.clientX === e.clientX && mouse.clientY === e.clientY) return;
   looking = true;
   mouse = { clientX: e.clientX, clientY: e.clientY };
   if (mode !== 'move' && mode !== 'aim') return;
@@ -353,10 +439,13 @@ function tap(point) {
     if (foe) {
       // Only a look at the enemy: no walking path, however often it is tapped.
       view.path = null;
-      moveHint();
+      turnHint();
     } else {
       updatePointer();
-      if (view.path) hud.hint(`Tap the spot again to move ${view.path.length.toFixed(1)} m.`);
+      if (view.path) {
+        turnHint();
+        $('hint').textContent = `Tap the spot again to walk ${view.path.length.toFixed(1)} m.`;
+      }
     }
     return showFoe();
   }
@@ -394,10 +483,12 @@ addEventListener('keydown', (e) => {
   const onButton = e.target instanceof HTMLButtonElement;
   if (key >= '1' && key <= '4') choose(battle.active.abilities[Number(key) - 1].id);
   else if (key === '5') doWait();
+  else if (key === '6') wholeField();
+  else if (key === 'm') walking ? cancel() : startMove();
+  else if (key === 'escape') cancel();
   else if (mode !== 'aim') return;
   else if (key === 'tab') nextTarget(e.shiftKey ? -1 : 1);
   else if (key === 'q') toggleLock();
-  else if (key === 'escape') cancel();
   else if (key === 'enter' && !onButton) confirmAim();
   else return;
   e.preventDefault();
@@ -410,11 +501,15 @@ $('next').addEventListener('click', () => startBattle(battle.index + 1, restPart
 $('retry').addEventListener('click', () => startBattle(battle.index, partyAtStart));
 $('again').addEventListener('click', () => startBattle(0, createParty(data)));
 $('closehelp').addEventListener('click', toggleHelp);
+$('zoom').addEventListener('click', () => {
+  hud.setZoom(!hud.zoom);
+  layout();
+  if (mode === 'move') enterMove();
+});
 $('recover').addEventListener('click', () => startBattle(battle.index, partyAtStart));
 $('version').textContent = __VERSION__;
 
 setUpBattle(0, createParty(data));
-hud.actions();
 hud.panel('start');
 
 // Handles for the automatic browser tests; not included in a Release build.
@@ -422,10 +517,12 @@ if (__CHANNEL__ !== 'release') {
   window.projectT = {
     view,
     data,
+    hud,
     startBattle,
     createParty: () => createParty(data),
     planTurn: () => planTurn(battle),
     get battle() { return battle; },
     get mode() { return mode; },
+    get walking() { return walking; },
   };
 }

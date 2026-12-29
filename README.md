@@ -28,7 +28,7 @@ Distances are in metres. After a change, run `npm run sim` to see how hard the b
 ## Code
 
 - `src/engine/`: battle rules, movement and enemy AI. Draws nothing.
-- `src/ui/`: drawing, panels, mouse and keyboard.
+- `src/ui/`: drawing, camera, panels, mouse, touch and keyboard. The two fonts in `fonts/` are open source (licences beside them) and go inside the built file.
 - `test/`: rule tests, 200 automatic battles, and the game played in a real browser.
 
 `npm ci` installs the tools (Node 22 or newer) and `npm test` runs everything. The browser tests use your installed Chrome, or the one named in `CHROME_PATH`.

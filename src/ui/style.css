@@ -1,136 +1,151 @@
-:root{color-scheme:dark;--bg:#0e1316;--plate:#182025;--line:#2c383f;--ink:#edf2f1;--mut:#a3b2b6;--cyan:#35dccb;--red:#ff6a4d;--amber:#f2b632;--num:"Share Tech Mono",ui-monospace,Consolas,monospace}
+/* A board game on a table: paper panels, ink lines, cardboard cards. */
+:root{color-scheme:light;--ink:#33210f;--mut:#6d563c;--soft:#4d3823;--line:#c9b68e;--paper:#fbf3df;--card:#fffaf0;--wood:#7a4a2c;--hero:#1fb3a2;--foe:#d64a31;--gold:#e79a13;--empty:#d9c8a2;--num:"Lilita One",Nunito,sans-serif;--attack:#f08a3c;--magic:#9a78e8;--skill:#3f9fdc;--ult:#f0b323;--shadow:0 4px 0 #33210f55}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none !important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.4 Manrope,system-ui,sans-serif;display:grid;grid-template:"queue main party" minmax(0,1fr) "bubbles actions party" auto/216px minmax(0,1fr) clamp(188px,14.6vw,236px);overflow:hidden;user-select:none;-webkit-user-select:none}
-button{font:700 14px Manrope,system-ui,sans-serif;color:inherit;cursor:pointer;border:1px solid var(--line);background:var(--plate);border-radius:3px;min-height:44px;padding:6px 14px}
-button:hover:not(:disabled){border-color:var(--cyan)}
-button:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
-button:disabled{cursor:default}
-/* Turn order. Allies are round, enemies are pointed; colour only repeats that. */
-#queue{grid-area:queue;list-style:none;margin:0;padding:12px 30px 6px 12px;display:flex;flex-direction:column;gap:5px;overflow:hidden}
-#queue li{position:relative;border:0;display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:7px;flex:0 1 44px;min-height:28px;padding:0 13px 0 5px;background:#17302f;border-radius:22px;font-size:13px}
-#queue li.enemy{background:#3a1f1a;border-radius:0;clip-path:polygon(15px 0,100% 0,100% 100%,15px 100%,0 50%);padding:0 10px 0 13px;grid-template-columns:22px 1fr auto}
-#queue img{width:30px;height:30px}
-#queue .enemy img{width:28px;height:28px;margin-left:-3px}
-#queue b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#queue span{font:400 14px var(--num);color:#b4c4c5}
-#queue .now{flex-shrink:0;background:var(--cyan);color:#0b1a1a;margin-bottom:7px}#queue .now span{color:#0b3a36}
-#queue .enemy.now{background:var(--red)}#queue .enemy.now span{color:#3a0f06}
-/* The active unit's next turn steps out of the column, towards the arena. */
-#queue li.mine{z-index:1;left:24px;background:var(--ink);color:#0e1316}#queue .mine span{color:#29353a}
-#queue .hero.mine::before{content:"";position:absolute;left:-15px;top:-5px;width:11px;height:calc(50% + 5px);border:solid var(--ink);border-width:0 0 2px 2px;border-radius:0 0 0 6px}
-main{grid-area:main}
-main{display:flex;flex-direction:column;overflow:hidden}
-.stage{position:relative;flex:1;min-height:0}
-#field{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation;cursor:crosshair}
-/* Below the arena, never on top of it. hud.js keeps room for the tallest hint, so the arena does not move. */
-.hintbar{flex:none;min-height:52px;padding:0 8px 6px;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;align-items:center;gap:4px 12px}
-#hint{margin:0;padding:4px 14px}#hint:empty{display:none}
-#aimbar{display:flex;gap:6px}
-.trial{position:fixed;left:0;top:0;visibility:hidden}
-#confirm{background:var(--amber);border-color:var(--amber);color:#1b1403}
-#party{grid-area:party;display:flex;flex-direction:column;gap:8px;padding:12px 12px 12px 4px}
-.cp{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:5px 8px;padding:0 2px 4px}
-#cpn{font:400 20px/1 var(--num);color:var(--amber)}
-#cp{grid-column:1/-1}#cp svg{display:block;width:100%;max-width:300px;height:auto}
-#cp .soft{opacity:.55}#cp .on{fill:var(--amber)}#cp .off{fill:#35434b}#cp .hilt{fill:#9fb0b5}
-#cards{flex:1;min-height:0;display:flex;flex-direction:column;gap:13px;padding-top:7px}
-#bubbles{grid-area:bubbles;display:flex;align-items:center;gap:8px;padding:0 12px 12px}
-#help,#battle{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--plate)}
-#help{font-size:20px;font-weight:800}
-#battle{font:400 16px var(--num);color:#c4d0d2}
-/* No box around a hero. The one whose turn it is gets a glow around the portrait. */
-#cards .hero{position:relative;border-radius:34px 6px 6px 34px;--g:60px;padding:4px 6px 4px 7px;display:grid;grid-template-columns:var(--g) minmax(0,1fr);align-content:center;gap:4px 10px;cursor:pointer}
-#cards .hero:hover,#cards .hero.open{background:#1b252b}#cards .hero:focus-visible{outline:3px solid var(--cyan);outline-offset:-1px}
-#cards .hero.active{background:linear-gradient(90deg,#35dccb2e,#35dccb00 85%)}
-.active .gauge::before{content:"";position:absolute;inset:-3px -3px 3px;border-radius:50%;box-shadow:0 0 0 2px var(--cyan),0 0 16px 4px var(--cyan);animation:glow 1.6s ease-in-out infinite alternate}@keyframes glow{from{opacity:.65}}
-#cards .hero.ko{opacity:.5}
-/* Ultimate gauge: fills clockwise from the top. Full = a solid gold ring and a gold ULT label. */
-.gauge{align-self:center;position:relative;width:var(--g);height:calc(var(--g) + 6px)}
-.gauge>svg{position:absolute;inset:0 0 auto;width:var(--g);height:var(--g);transform:rotate(-90deg)}
-.gauge circle{fill:none;stroke:#26323a;stroke-width:4}.gauge .fill{stroke:#c2922f;transition:stroke-dasharray .35s}
-.gauge .portrait{position:absolute;left:calc(var(--g)*.07);top:calc(var(--g)*.07);width:calc(var(--g)*.86);height:calc(var(--g)*.86)}
-.ultn{position:absolute;left:50%;bottom:0;transform:translateX(-50%);padding:0 5px;border-radius:8px;background:var(--bg);color:#e6cf9a;font:400 13px/16px var(--num)}
-.ready .fill{stroke:var(--amber);stroke-width:5}.ready .portrait{filter:drop-shadow(0 0 5px var(--amber))}
-.ready .ultn{background:var(--amber);color:#1b1403;font:800 12px/17px Manrope,system-ui,sans-serif;padding:0 7px}
-#statpop{position:fixed;z-index:4;width:252px;padding:12px 14px;background:#202b32;border:1px solid var(--cyan);border-radius:3px;box-shadow:0 8px 28px #000a}#statpop.peek{pointer-events:none}
-#statpop h2{margin:0 0 8px;font-size:17px;line-height:1.2;font-weight:800}
+body{margin:0;background:var(--wood);color:var(--ink);font:700 15px/1.35 Nunito,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:800 14px Nunito,system-ui,sans-serif;color:inherit;cursor:pointer;border:2px solid var(--ink);background:#efe2c4;border-radius:10px;min-height:44px;padding:4px 14px}
+button:hover:not(:disabled){background:#fff}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 7px var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+.attack{--c:var(--attack)}.magic{--c:var(--magic)}.skill{--c:var(--skill)}.ult{--c:var(--ult)}.wait,.field{--c:#e9dcbd}.move{--c:var(--hero)}
+#field{position:fixed;inset:0;width:100%;height:100%;touch-action:manipulation;cursor:crosshair}
+#queue,#cp,#battle,#help,#cards .hero,#bar,#statpop,#foepop,.panel{background:var(--paper);color:var(--ink);border:2px solid var(--ink);box-shadow:var(--shadow)}
+/* Turn order. Allies are square cards, enemies are shields; colour only repeats that. */
+#queue{position:fixed;left:12px;top:10px;height:68px;margin:0;padding:5px 10px;list-style:none;display:flex;gap:5px;border-radius:14px;pointer-events:none}
+#queue li{position:relative;width:44px;height:54px;padding-top:2px;text-align:center;border-radius:8px;background:#cfeee6;color:#0b4b43;font:400 14px/1 var(--num)}
+#queue .face{display:block;width:34px;height:34px;margin:0 auto}
+#queue .enemy{background:#f9cfc4;color:#7c1f0e;border-radius:8px 8px 22px 22px}
+#queue .now{width:50px;margin-right:8px;background:#0f7f72;color:#fff}#queue .enemy.now{background:#b8371f}
+/* The active unit's own next turn steps out of the row. */
+#queue .mine{top:9px;background:var(--ink);color:#fff}
+#top{position:fixed;right:12px;top:10px;display:flex;align-items:center;gap:8px}
+#cp{position:fixed;left:12px;bottom:var(--cptop);pointer-events:none;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 10px;border-radius:14px;font:400 18px var(--num)}#cp svg{display:block;width:170px;height:20px}
+#cp .soft{opacity:.55}#cp .on{fill:var(--gold)}#cp .off{fill:var(--empty)}#cp .hilt{fill:var(--wood)}
+#battle,#help{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;font:400 16px var(--num)}#help{font-size:20px}
+/* The party */
+#cards{position:fixed;left:12px;bottom:10px;display:flex;gap:8px}
+#cards .hero{--g:56px;position:relative;width:166px;display:grid;grid-template-columns:var(--g) 1fr;gap:9px;align-items:center;padding:4px 10px 4px 5px;border-radius:14px;cursor:pointer}
+#cards .hero:is(:hover,.open){background:#fff}#cards .hero:focus-visible{outline:3px solid #fff;outline-offset:4px}
+#cards .hero.active{background:#c8efe6;box-shadow:0 0 0 4px var(--hero),0 6px 0 4px #33210f55}
+#cards .hero.ko{background:#cbbb98}.ko .face{opacity:.45}
+/* Ultimate gauge: fills clockwise from the top. Full = a thicker ring. */
+.gauge{position:relative;width:var(--g);height:var(--g)}
+.gauge>svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.gauge circle{fill:none;stroke:var(--empty);stroke-width:4}.gauge .fill{stroke:var(--gold);transition:stroke-dasharray .35s}.ready .fill{stroke-width:7}
+.gauge .face{position:absolute;inset:12%;width:76%;height:76%}
+.tag{position:absolute;right:-4px;top:-3px;padding:0 6px;border-radius:9px;background:var(--foe);color:#fff;font:400 13px/18px var(--num)}.tag:empty{display:none}
+.stat{flex:none;width:14px;height:14px}
+.num{display:flex;align-items:center;justify-content:space-between;font:400 18px/1 var(--num)}.num.mp{font-size:15px}
+/* One bar, cut in half like the icons: HP above, MP below. */
+.track{position:relative;height:14px;margin:3px 0;border-radius:4px;overflow:hidden;background:var(--empty)}
+.track i{position:absolute;left:0;height:calc(50% - 1px);transition:width .25s}.track .hp{top:0;background:var(--hero)}.track .mp{bottom:0;background:#3f86dc}
+/* Buffs: under the bar, each with its turns left. */
+.pins{display:flex;gap:6px;height:15px;margin:0 auto 0 8px}.pin{display:flex;align-items:center;gap:2px}.pin .stat{width:16px;height:16px;color:#c27a00 !important}.pin b{font:400 15px/1 var(--num)}
+.mid .pins{margin-left:0}.pin b{color:#a86400}
+/* The actions: a hand of cards around the character in turn. */
+#actions.off{visibility:hidden}#actions.off *{pointer-events:none}
+#actions button{position:fixed;min-height:0}
+#actions [aria-disabled=true]{cursor:default}
+.big{font:400 23px/1 var(--num);white-space:nowrap}
+.cards button{padding:0;border:0;background:none !important}
+.cards .in{position:absolute;inset:0;transition:transform .16s cubic-bezier(.2,.9,.2,1)}
+.cards button:not(.tile){transform:rotate(var(--turn))}
+.cards button:not(.tile) .in{display:flex;flex-direction:column;align-items:center;gap:4.5%;padding:5%;background:var(--card);border:2px solid var(--ink);border-radius:9%/6.5%;box-shadow:0 5px 0 #33210f66}
+.cards button:not(.tile) .big{font-size:calc(var(--cw)*.19)}
+.art{position:relative;align-self:stretch;flex:1;min-height:0;display:grid;place-items:center;border-radius:6%;background:linear-gradient(90deg,var(--c) 50%,color-mix(in srgb,var(--c) 80%,var(--ink)) 50%)}.art svg{width:62%;max-height:92%;color:var(--card);display:block}
+.k{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--card);text-align:center;font:400 17px/28px var(--num)}
+.cards button:not(.tile) .k{position:absolute;left:-9px;top:-9px}
+.tile .in{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--paper);border:2px solid var(--ink);border-radius:12px;box-shadow:0 4px 0 #33210f66}
+.cards button:not([aria-disabled=true]):is(:hover,:focus-visible){z-index:1}
+.cards button:not([aria-disabled=true],.tile):is(:hover,:focus-visible) .in{transform:translateY(-14px) scale(1.06)}
+.tile small{font:400 17px/1 var(--num)}.cards .tile.move .in{background:#7fdccf}
+.cards .tile:not([aria-disabled=true]):is(:hover,:focus-visible) .in{transform:scale(1.05);background:#fff}
+.cards [aria-disabled=true] .in,.cards .tile.move[aria-disabled=true] .in{background:#cbbb98}.cards [aria-disabled=true] .art{background:#a8977a}.cards [aria-disabled=true] :is(.big,.facts){color:#5a452d}.cards [aria-disabled=true] .art svg{opacity:.5}
+.cards button:focus-visible{outline:0;box-shadow:none}.cards button:focus-visible .in{outline:3px solid #fff;outline-offset:3px}
+/* Shape, range and power; the cost as a tag on the corner, red when there is not enough. */
+.facts{--fs:clamp(15px,calc(var(--cw)*.128),20px);align-self:stretch;display:flex;justify-content:space-between;gap:4px;padding:0 2px;font:400 var(--fs)/1 var(--num);white-space:nowrap}.facts>span{display:flex;align-items:center;gap:4px}.facts i{font-style:normal;margin-left:-2px;font-size:.85em}.facts svg{flex:none;width:calc(var(--fs)*1.12);height:calc(var(--fs)*1.12)}
+.cost{position:absolute;right:7px;top:-9px;padding:0 7px;border:2px solid var(--ink);border-radius:13px;background:#2f6fc4;color:var(--card);font:400 clamp(14px,calc(var(--cw)*.125),17px)/21px var(--num);white-space:nowrap}.cost.cp{background:var(--ult);color:var(--ink)}.cost.short{background:#c22b14;color:var(--card)}
+.cards.intro .in{animation:deal .3s cubic-bezier(.1,.9,.2,1) backwards;animation-delay:calc(var(--n)*40ms)}@keyframes deal{from{transform:translateY(160px) rotate(12deg);opacity:0}}
+/* Zoom off: round buttons in a row at the bottom right. */
+#actions.dock{position:fixed;right:12px;bottom:14px;display:flex;gap:4px;padding-bottom:20px}
+.dock.off{display:none !important}
+#actions.dock button{position:relative;width:76px;height:56px;padding:0;border:0;background:none}
+.dock .ic{position:absolute;left:9px;top:0;width:56px;height:56px;display:grid;place-items:center;border-radius:50%;border:2px solid var(--ink);background:var(--c);box-shadow:var(--shadow)}.dock .ic svg{width:30px;height:30px;color:var(--card)}.dock .wait .ic svg{color:var(--ink)}
+.dock .t{position:absolute;left:50%;top:50px;transform:translateX(-50%);padding:1px 8px;border-radius:9px;background:var(--ink);color:var(--card);font:400 14px/20px var(--num)}
+.dock .k{position:absolute;left:2px;top:-3px;width:22px;height:22px;font-size:14px;line-height:22px}
+.dock button:not([aria-disabled=true]):hover .ic{background:#fff}.dock button:not([aria-disabled=true]):hover svg{color:var(--ink)}.dock [aria-disabled=true] .ic{background:#a8977a}.dock [aria-disabled=true] svg{opacity:.5}
+/* The chosen action cuts across the screen. */
+#cut{position:fixed;inset:0;overflow:hidden;visibility:hidden;pointer-events:none}
+#cut i{position:absolute;left:-10%;top:39%;width:120%;height:20%;transform:rotate(-8deg);background:linear-gradient(var(--c) 49%,#0000 49% 51%,color-mix(in srgb,var(--c) 72%,#000) 51%)}
+#cut b{position:absolute;left:50%;top:47.5%;transform:translate(-50%,-50%) rotate(-8deg);font:400 clamp(56px,13vw,150px)/1 var(--num);white-space:nowrap}
+#cut.go{animation:cut .42s linear}#cut.go i{animation:cuti .42s cubic-bezier(.1,.8,.3,1)}#cut.go b{animation:cutb .42s cubic-bezier(.1,.8,.3,1)}
+@keyframes cut{0%,100%{visibility:visible}}@keyframes cuti{0%{clip-path:inset(0 100% 0 0)}35%,65%{clip-path:inset(0)}100%{clip-path:inset(50% 0)}}@keyframes cutb{0%{opacity:0;transform:translate(-80%,-50%) rotate(-8deg)}35%{opacity:1;transform:translate(-50%,-50%) rotate(-8deg)}65%{opacity:1}85%,100%{opacity:0;transform:translate(-44%,-50%) rotate(-8deg)}}
+/* What is chosen, and what to do next. */
+#bar{position:fixed;right:12px;bottom:10px;max-width:min(580px,calc(100% - var(--partyw)));display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 14px;padding:9px 10px 9px 14px;border-radius:14px}
+#bar.plain{pointer-events:none}#bar.plain:has(#hint:empty){display:none}
+#what{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:800;line-height:1.15}#what:empty{display:none}#what svg{flex:none;width:24px;height:24px}#what small{display:block;font:400 14px var(--num);color:var(--soft)}
+#hint{margin:0;grid-column:1;font-size:14px;line-height:1.3;color:var(--soft)}#hint b{margin-right:4px;font-weight:800;color:var(--ink)}#hint .stat{color:var(--foe) !important;vertical-align:-2px;margin:0 3px 0 2px}
+#btns{grid-column:2;grid-row:1/3;display:flex;gap:6px}.plain #btns{display:none}
+#btns button{white-space:nowrap}#btns kbd{margin-left:6px;font:400 13px var(--num);opacity:.75}#btns kbd:empty{display:none}
+#confirm{background:var(--ult)}
+.unzoomed #bar.plain{bottom:104px}
+#statpop{position:fixed;z-index:4;width:252px;padding:12px 14px;border-radius:12px}#statpop.peek{pointer-events:none}
+#statpop h2{margin:0 0 8px;font:400 20px/1.2 var(--num)}
 #statpop ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
-#statpop li{display:grid;grid-template-columns:18px 36px 1fr auto;align-items:center;gap:8px;font-size:14px}
-#statpop .stat{width:18px;height:18px}#statpop .ring{width:18px;height:18px;transform:rotate(-90deg);fill:none;stroke:#0b1013;stroke-width:9}#statpop .ring .fill{stroke:var(--amber)}
-#statpop li:last-child{margin-top:4px;padding-top:8px;border-top:1px solid #3a484f}
-#statpop .full{color:var(--mut)}#statpop .val{font:400 16px var(--num)}#statpop em{font-style:normal;color:var(--amber)}
-#statpop p{display:flex;justify-content:space-between;margin:9px 0 6px;padding-top:9px;border-top:1px solid #3a484f;font-size:14px}#statpop p span{color:var(--mut);font-size:13px}
+#statpop li{display:grid;grid-template-columns:18px 36px 1fr auto;align-items:center;gap:8px;font-size:14px;line-height:1.3}
+:is(#statpop,#foepop,#cards) .stat{filter:saturate(1.3) brightness(.78)}
+#statpop .stat{width:18px;height:18px}#statpop .ring{width:18px;height:18px;transform:rotate(-90deg);fill:none;stroke:var(--empty);stroke-width:9}#statpop .ring .fill{stroke:var(--gold)}
+#statpop li:last-child{margin-top:4px;padding-top:8px;border-top:2px solid var(--line)}
+#statpop .full{color:var(--mut)}#statpop .val{font:400 16px var(--num)}#statpop em{font-style:normal;color:#a35f00}
+#statpop p{display:flex;justify-content:space-between;margin:9px 0 6px;padding-top:9px;border-top:2px solid var(--line);font-size:14px}#statpop p span{color:var(--mut);font-size:13px}
 #statpop .all{display:grid;gap:6px 16px}
 #statpop .all div{display:grid;grid-template-columns:24px 1fr auto;align-items:center;gap:0 8px;font-size:14px;line-height:17px;white-space:nowrap}
-#statpop .all .stat{grid-row:1/3;width:24px;height:24px}#statpop .all .val{color:var(--amber)}#statpop .all .full{grid-column:2/-1;font-size:13px}
-/* Enemy details, on hover. */
-#foepop{position:fixed;z-index:3;width:154px;padding:9px 11px 10px;pointer-events:none;background:#202b32;border:1px solid var(--red);border-radius:3px;box-shadow:0 6px 20px #0007}
-#foepop h2{margin:0 0 5px;font-size:15px;line-height:1.2;font-weight:800}#foepop .num{font-size:18px}#foepop .num .stat{color:var(--red) !important}
-#foepop p{margin:6px 0 0;font-size:13px;line-height:1.2;font-weight:700;color:#b9c4c7}
-/* One bar, the shape of the HP half on a hero card: enemies have no MP. */
-#foepop .track{height:8px;margin-top:5px;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 100%,0 100%)}#foepop .track i{height:100%;background:var(--red)}
+#statpop .all .stat{grid-row:1/3;width:24px;height:24px}#statpop .all .full{grid-column:2/-1;font-size:13px}
+/* Enemy details, on hover or tap. */
+#foepop{position:fixed;z-index:3;width:154px;padding:8px 11px 9px;border-radius:12px;pointer-events:none}
+#foepop h2{margin:0 0 4px;font:800 15px/1.2 Nunito,sans-serif}#foepop .num{font-size:18px}#foepop .num .stat{color:var(--foe) !important}
+#foepop p{margin:5px 0 0;font-size:13px;line-height:1.2;font-weight:800;color:#a02c14}
+#foepop .track{height:8px;margin:5px 0 0}#foepop .track i{height:100%;background:var(--foe)}
 #foepop ul{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:4px 6px}#foepop li{display:flex;align-items:center;gap:4px;font:400 14px/1 var(--num)}
 @media(max-height:660px){#statpop ul{gap:1px}#statpop .all{row-gap:4px}#statpop{padding-block:9px}}
-/* KO sits on the corner of the portrait. */
-.tag{position:absolute;right:-8px;top:-6px;display:flex;align-items:center;gap:2px;padding:0 4px 0 2px;border-radius:12px;background:var(--plate);color:var(--amber);font:400 14px/18px var(--num);white-space:nowrap}.tag:empty{display:none}
-/* Buffs: under the bar, right aligned, with the turns left on the bottom corner. The room is always kept, so nothing moves. */
-.pins{display:flex;justify-content:flex-end;gap:11px;height:20px;padding-right:9px}
-.pin{position:relative}.pin .stat{display:block;width:20px;height:20px}
-.pin b{position:absolute;right:-9px;bottom:-1px;font:400 16px/1 var(--num);color:var(--amber);-webkit-text-stroke:3px var(--bg);paint-order:stroke fill}
-.ko .tag{padding:1px 7px;background:var(--red);color:#2a0b04}
-.stat{flex:none;width:15px;height:15px}
-.num{display:flex;align-items:center;justify-content:space-between;font:400 19px/1 var(--num)}.num.mp{font-size:16px}
-/* One bar, cut in half like the icons: HP above, MP below. Only the right end is pointed, so low values stay visible. */
-.vitals{display:grid;gap:4px;align-self:center}
-.track{--h:18px;position:relative;height:var(--h);background:#26323a;clip-path:polygon(0 0,calc(100% - var(--h)/2) 0,100% 50%,calc(100% - var(--h)/2) 100%,0 100%)}
-.track i{position:absolute;left:0;height:calc(50% - 1px);transition:width .25s}.track .hp{top:0;background:var(--cyan)}.track .mp{bottom:0;background:#5aa2f5}
-#actions{grid-area:actions;padding:0 8px 12px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-#actions button{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;text-align:left;padding:8px 10px;overflow:hidden}
-#actions b{font-size:16px;font-weight:800}
-#actions .nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-#actions .note{font:400 14px var(--num);color:var(--mut)}
-#actions kbd{position:absolute;top:5px;right:8px;font:400 14px var(--num);color:var(--mut)}
-#actions button:disabled{color:#7f8e93;background:none}
-#actions .on{background:var(--amber);border-color:var(--amber);color:#1b1403}#actions .on :is(.note,kbd){color:#4a3703}
-#actions .ult:not(:disabled):not(.on){border-color:var(--amber);color:var(--amber)}
-#overlay{position:fixed;inset:0;z-index:5;display:grid;align-items:center;padding:20px clamp(16px,6vw,90px);overflow:auto;background:linear-gradient(90deg,#0e1316 0,#0e1316f2 34%,#0e131666 75%)}
-.panel{max-width:440px}
-.panel h1{font-size:clamp(40px,6vw,64px);line-height:1.02;font-weight:800;letter-spacing:-.02em;margin:0 0 12px}
-.panel p{font-size:17px;margin:0 0 20px;color:#cdd8d9}
-.panel button{background:var(--cyan);border-color:var(--cyan);color:#07201e;font-size:17px;font-weight:800;min-height:52px;padding:10px 26px}
-.how{list-style:none;margin:28px 0 0;padding:18px 0 0;border-top:1px solid var(--line);display:grid;gap:9px}
-.how li{display:grid;grid-template-columns:70px 1fr;color:#cdd8d9}.how b{color:var(--ink)}
-.panel .ver{font:400 14px var(--num);color:var(--mut);margin:20px 0 0}
-.panel dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:0 0 24px}.panel dt{font-weight:800}.panel dd{margin:0;color:#cdd8d9}
-.panel pre{max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--plate);padding:12px;font:13px var(--num);user-select:text;-webkit-user-select:text}
-@media(max-height:660px){#cards .hero{--g:56px;padding-block:2px}.vitals{gap:3px}#party{gap:6px}#cards{gap:9px}#queue{gap:3px}}
-@media(min-width:1500px) and (min-height:760px){#cards .hero{--g:76px}.num{font-size:23px}.num.mp{font-size:19px}.track{--h:22px}}
-/* Phones and narrow windows: too narrow for a right-hand column, so it goes under the arena. */
-@media(max-width:900px){
-body{grid-template:"queue queue" auto "main main" minmax(0,1fr) "cp bubbles" auto "cards cards" auto "actions actions" auto/minmax(0,1fr) auto}
-#party{display:contents}.cp{grid-area:cp;padding:4px 10px 6px}#cards{grid-area:cards;padding:0 8px 8px}
-#bubbles{padding:0 8px 6px 0}
-#queue{flex-direction:row;padding:6px 10px 16px;gap:4px}
-#queue li,#queue li.enemy{flex:1 0 32px;display:flex;flex-direction:column;gap:0;padding:3px 0;margin:0}#queue b{display:none}#queue span{font-size:13px}
-#queue li{border-radius:16px}#queue li.enemy{border-radius:0;clip-path:polygon(50% 0,100% 9px,100% 100%,0 100%,0 9px)}#queue .enemy img{margin:0}
-#queue li.mine{left:0;top:10px}#queue .hero.mine::before{display:none}
-#cp svg{max-width:180px}
-#cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding-top:5px}
-/* No height to spare: the buffs go beside the portrait. */
-.pins{position:absolute;right:6px;top:4px;height:auto;padding:0;flex-direction:column;gap:3px}.pin .stat{width:18px;height:18px}.pin b{right:-5px}
-#cards .hero{--g:52px;display:block;padding:6px 7px;border-radius:26px 26px 6px 6px}#cards .hero.active{background:linear-gradient(#35dccb2e,#35dccb00 85%)}.gauge{margin:0 auto 4px}
-.vitals{gap:3px}.num{font-size:17px}.num.mp{font-size:15px}.track{--h:16px}
-#actions{gap:5px;padding:0 8px 8px}#actions button{padding:6px 7px}#actions b{font-size:14px}#actions kbd{display:none}
-#hint{font-size:14px;padding:5px 10px;text-align:center}
-}
-@media(max-width:560px) and (max-height:700px){#cards .hero{--g:46px;padding-block:4px}}
-/* Wide enough to keep the ring beside the bars, which leaves the arena more height. */
-@media(min-width:680px) and (max-width:900px){#cards .hero{--g:52px;display:grid;gap:6px 9px;padding:1px 8px;border-radius:30px 6px 6px 30px}.vitals{gap:2px}.gauge{margin:0}.pins{position:static;flex-direction:row;height:18px;gap:11px;padding-right:9px}}
-@media(max-width:560px){#actions .nm{display:none}#actions .note{font-size:13px;line-height:1.1}#actions b{font-size:13px}#aimbar button{padding-inline:10px}#overlay{background:#0e1316f2}}
+/* Start, results, Controls */
+#overlay{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:16px;overflow:auto;background:#28160ab8}
+.panel{width:min(460px,100%);padding:22px 24px 24px;border-radius:16px}
+.panel h1{margin:0 0 10px;font:400 clamp(36px,6vw,52px)/1.05 var(--num)}
+.panel p{margin:0 0 18px;font-size:16px;color:var(--soft)}
+.panel>button{background:var(--hero);color:#06302b;font:400 20px var(--num);min-height:52px;padding:8px 26px;box-shadow:var(--shadow)}.panel>button:hover:not(:disabled){background:#5fd8c9}
+.how{list-style:none;margin:22px 0 0;padding:16px 0 0;border-top:2px solid var(--line);display:grid;gap:9px}
+.how li{display:grid;grid-template-columns:70px 1fr;color:var(--soft)}.how b{color:var(--ink);font-weight:800}
+.panel .ver{font:400 14px var(--num);color:var(--mut);margin:16px 0 0}
+.panel dl{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:12px 0 18px;font-size:14px}.panel dt{font-weight:800}.panel dd{margin:0;color:var(--soft)}
+.panel pre{max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);padding:12px;font:13px ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+.set{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:2px solid var(--line);font-size:14px;color:var(--soft)}.set b{display:block;font-size:16px;font-weight:800;color:var(--ink)}
+#zoom{flex:none;width:64px}#zoom[aria-checked=true]{background:var(--hero)}
+#signs{margin-top:12px;font-size:14px}#signs b{font-size:16px;font-weight:800}#signs p{display:flex;flex-wrap:wrap;gap:4px 14px;margin:5px 0 0;font-size:14px}#signs span{display:flex;align-items:center;gap:6px}#signs svg{width:18px;height:18px}
+.mid #cards .hero{--g:50px;width:142px;gap:7px;padding-right:9px}
+.narrow #bar{bottom:var(--cardtop);max-width:calc(100% - 24px)}
+.narrow #actions.dock{bottom:calc(var(--cardtop) - 4px)}.narrow.unzoomed #bar.plain{bottom:calc(var(--cardtop) + 84px)}
+/* Phone, upright */
+.phone #queue{left:4px;right:4px;top:4px;height:58px;padding:3px 5px;gap:3px;justify-content:space-between}
+.phone #queue li{flex:1 1 0;max-width:38px;height:48px;font-size:13px}.phone #queue .now{max-width:42px;margin-right:3px}.phone #queue .face{width:29px;height:29px}
+.phone #top{right:6px;top:auto;bottom:var(--cptop);gap:6px}.phone :is(#battle,#help){height:36px;min-height:0;border-radius:14px}.phone #cp{left:6px;height:36px;padding:0 10px}.phone #cp svg{width:130px;height:16px}
+.phone #cards{left:6px;right:6px;bottom:6px;gap:5px}
+.phone #cards .hero{--g:40px;flex:1;width:auto;display:block;padding:4px 5px 5px;border-radius:12px}.phone .gauge{margin:0 auto 3px}
+.phone #cards .num{font-size:15px}.phone #cards .num.mp{font-size:14px}.phone #cards .track{height:10px;margin:2px 0}.phone #cards .stat{width:12px;height:12px}.phone .pins{margin-left:3px;gap:2px}.phone .pin b{font-size:13px}
+.phone .k{display:none}
+.phone #bar{left:6px;right:6px;bottom:var(--cardtop);max-width:none;grid-template-columns:1fr;gap:5px;padding:7px 9px}.phone #btns{grid-column:1;grid-row:auto}.phone #btns button{flex:1;padding:4px 6px}.phone #btns kbd{display:none}
+.phone #what{font-size:15px}.phone #what small{display:inline;margin-left:8px}.phone #hint{font-size:13px}.phone .plain #hint{text-align:center}
+.phone .facts{font-size:clamp(12px,calc(var(--cw)*.15),14px);gap:1px;padding:0}.phone .facts>span{gap:1px}.phone .facts svg{width:12px;height:12px}
+.phone .cost{right:5px;top:5px;padding:0 4px;font-size:12px;line-height:16px;border-width:1.5px;border-radius:9px}
+.phone .cards .big{font-size:19px}.phone .cards button:not(.tile) .big{font-size:calc(var(--cw)*.2)}.phone .tile .in{gap:5px}.phone .tile small{font-size:14px}
+.phone #actions.dock button{width:62px}.phone .dock .ic{left:7px;width:48px;height:48px}.phone .dock .t{top:44px;padding:0 5px;font-size:13px}
+.phone #actions.dock{left:6px;right:6px;bottom:calc(var(--cardtop) + 2px);gap:0;justify-content:space-around}.phone.unzoomed #bar.plain{bottom:calc(var(--cardtop) + 86px)}
+.phone .panel{padding:16px 16px 18px}
 /* A phone held sideways has no height left for the arena. The game stays as it is underneath. */
-#upright{display:none;position:fixed;inset:0;z-index:9;place-items:center;padding:20px;text-align:center;background:var(--bg)}
-#upright p{margin:0;font-size:17px;color:#cdd8d9}#upright b{display:block;margin-bottom:6px;font-size:28px;font-weight:800;color:var(--ink)}
+#upright{display:none;position:fixed;inset:0;z-index:9;place-items:center;padding:20px;text-align:center;background:var(--paper)}
+#upright p{margin:0;font-size:17px;color:var(--soft)}#upright b{display:block;margin-bottom:6px;font:400 30px var(--num);color:var(--ink)}
 @media(orientation:landscape) and (max-height:450px) and (pointer:coarse){#upright{display:grid}}
-@media(prefers-reduced-motion:reduce){.track i,.gauge .fill{transition:none}.active .gauge::before{animation:none}}
+@media(prefers-reduced-motion:reduce){.track i,.gauge .fill,.cards .in{transition:none}.cards.intro .in{animation:none}}
+@media (max-width:1000px){.narrow .tile .in{gap:8px}.narrow .tile .big{font-size:20px}.narrow .tile small{font-size:15px}}
+@media (max-width:780px){.narrow .facts{--fs:13px;gap:1px;padding:0}.narrow .facts>span{gap:1px}.narrow .facts svg{width:12px;height:12px}}

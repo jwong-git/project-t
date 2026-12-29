@@ -52,38 +52,90 @@ test('60 more battles where the heroes act at random also end', { timeout: 300_0
   assert.equal(result.unfinished, 0);
 });
 
-const ready = (page) => page.waitForFunction(() => projectT.mode === 'move' || projectT.mode === 'panel', null, { timeout: 20_000 });
+// The camera glides at the start of a turn and after a choice, so places on the screen are only right once it is still.
+const ready = (page) => page.waitForFunction(() => (projectT.mode === 'move' && !projectT.view.gliding) || projectT.mode === 'panel', null, { timeout: 20_000 });
+const still = (page) => page.waitForFunction(() => !projectT.view.gliding);
+// Chooses Move, which shows the whole field and lets the ground be pressed.
+async function startWalk(page) {
+  await page.keyboard.press('m');
+  await still(page);
+}
+async function wholeField(page) {
+  await page.keyboard.press('6');
+  await still(page);
+}
 const modeOf = (page) => page.evaluate(() => projectT.mode);
 const visiblePanel = (page) => page.evaluate(() => document.querySelector('.panel:not([hidden])')?.dataset.panel ?? null);
 async function clickAt(page, point) {
+  await still(page);
   const p = await page.evaluate((w) => projectT.view.toClient(w), point);
   await page.mouse.move(p.x, p.y);
   await page.mouse.click(p.x, p.y);
 }
 
-// Plays one hero turn with the mouse and keyboard, following the AI's advice.
-async function playTurn(page) {
-  const plan = await page.evaluate(() => projectT.planTurn());
+// Plays one hero turn with the mouse and keyboard, or by touch only, following the AI's advice.
+// Returns how many walks and attacks did not go through.
+async function playTurn(page, touch) {
+  const plan = await page.evaluate((byTouch) => {
+    const plan = projectT.planTurn();
+    // Taps come in whole pixels, and the AI likes the last centimetre of its range: go a little nearer, as a player would.
+    if (byTouch && plan.path && plan.abilityId) {
+      const end = plan.path.points.at(-1);
+      const far = Math.hypot(plan.point.x - end.x, plan.point.y - end.y);
+      const reach = projectT.battle.reach();
+      for (const step of [0.3, 0.2, 0.1]) {
+        const spot = { x: end.x + ((plan.point.x - end.x) * step) / far, y: end.y + ((plan.point.y - end.y) * step) / far };
+        const path = far > 2 && reach.pathTo(spot);
+        if (!path || Math.hypot(path.points.at(-1).x - spot.x, path.points.at(-1).y - spot.y) > 0.03) continue;
+        plan.path = path;
+        break;
+      }
+    }
+    if (plan.path?.length < 0.06) plan.path = null; // already there
+    return plan;
+  }, touch);
+  let stuck = 0;
+  const press = async (point) => {
+    if (!touch) return clickAt(page, point);
+    await still(page);
+    const p = await page.evaluate((w) => projectT.view.toClient(w), point);
+    for (let i = 0; i < 2; i++) await page.touchscreen.tap(p.x, p.y);
+  };
+  const choose = (key, selector) => (touch ? page.tap(`#actions ${selector}`) : page.keyboard.press(key));
   if (plan.path) {
-    await clickAt(page, plan.path.points.at(-1));
+    await choose('m', '.move');
+    await press(plan.path.points.at(-1));
     await ready(page);
+    if (await page.evaluate(() => projectT.walking)) {
+      stuck++;
+      await page.click('#cancel');
+      await ready(page);
+    }
   }
   if (plan.abilityId) {
     const number = await page.evaluate((id) => projectT.battle.active.abilities.findIndex((a) => a.id === id) + 1, plan.abilityId);
-    await page.keyboard.press(String(number));
-    await clickAt(page, plan.point);
-    if ((await modeOf(page)) === 'aim') await page.keyboard.press('5');
-  } else await page.keyboard.press('5');
+    await choose(String(number), `button:nth-child(${number})`);
+    await still(page);
+    // On a phone the aim starts on a target, so the Use button is enough.
+    if (touch && (await page.isEnabled('#confirm'))) await page.tap('#confirm');
+    else await press(plan.point);
+    if ((await modeOf(page)) === 'aim') {
+      stuck++;
+      await page.keyboard.press('5');
+    }
+  } else await choose('5', '.wait');
   await ready(page);
+  return stuck;
 }
 
-test('a full run in the game, with real clicks, reaches Victory or Defeat', { timeout: 300_000 }, async (t) => {
-  const { page, errors } = await openPage(gameUrl);
+for (const touch of [false, true]) test(`a full run in the game, with real ${touch ? 'taps on a phone' : 'clicks'}, reaches Victory or Defeat`, { timeout: 300_000 }, async (t) => {
+  const { page, errors } = await openPage(gameUrl, touch ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : {});
   assert.equal(await visiblePanel(page), 'start');
   await page.evaluate(() => (projectT.view.speed = 20));
   await page.click('#start');
   await ready(page);
   let turns = 0;
+  let stuck = 0;
   let panel = null;
   while (turns < 400) {
     if ((await modeOf(page)) === 'panel') {
@@ -93,10 +145,11 @@ test('a full run in the game, with real clicks, reaches Victory or Defeat', { ti
       await ready(page);
       continue;
     }
-    await playTurn(page);
+    stuck += await playTurn(page, touch);
     turns++;
   }
-  t.diagnostic(`${turns} hero turns, ended on: ${panel}`);
+  t.diagnostic(`${turns} hero turns, ended on: ${panel}, ${stuck} walks or attacks did not go through`);
+  assert.equal(stuck, 0);
   assert.ok(['victory', 'defeat'].includes(panel), `ended on ${panel}`);
   assert.deepEqual(errors, []);
   await page.close();
@@ -144,12 +197,14 @@ test('AT4: no target in range, empty ground, no MP and no CP can all still end t
   await page.close();
 });
 
-test('fits a phone screen, and tapping twice moves a hero', async () => {
+test('fits a phone screen, and Move plus tapping twice moves a hero', async () => {
   const { page, errors } = await openPage(gameUrl, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
   await page.evaluate(() => (projectT.view.speed = 20));
   await page.tap('#start');
   await ready(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.tap('#actions .move');
+  await still(page);
   const spot = await page.evaluate(() => {
     const u = projectT.battle.active;
     return { ...projectT.view.toClient({ x: u.x + 1, y: u.y }), before: u.x };
@@ -216,11 +271,13 @@ test('free aim: a single-target attack needs a click on the enemy, not on empty 
   await page.close();
 });
 
-test('the hint line never covers the arena', async () => {
-  const sizes = [[1100, 580], [1000, 600], [901, 600], [1280, 620], [1280, 760], [1366, 700], [1501, 800], [1601, 900], [1920, 1080], [720, 800], [390, 780]];
-  await Promise.all(sizes.map(async ([width, height]) => {
+const SIZES = [[1100, 580], [1000, 600], [901, 600], [1280, 620], [1280, 760], [1366, 700], [1501, 800], [1601, 900], [1920, 1080], [720, 800], [800, 600], [390, 780], [360, 640]];
+
+test('while aiming or walking, no panel covers the arena, and the field never shifts', { timeout: 180_000 }, async () => {
+  await Promise.all(SIZES.map(async ([width, height]) => {
     const { page, errors } = await openPage(gameUrl, { viewport: { width, height } });
     await page.evaluate(() => (projectT.view.speed = 20));
+    await page.evaluate(() => document.fonts.ready);
     for (let index = 0; index < 3; index++) {
       await page.evaluate((i) => {
         const party = projectT.createParty();
@@ -229,27 +286,189 @@ test('the hint line never covers the arena', async () => {
         projectT.startBattle(i, party);
       }, index);
       await ready(page);
+      let before = null;
       // With enemies far away, then with two in range: the longest hints of both kinds.
       for (const close of [false, true]) {
         if (close) await page.evaluate(() => {
           const { battle } = projectT;
           battle.alive('enemy').slice(0, 2).forEach((f, i) => Object.assign(f, { x: battle.active.x + 1.3, y: battle.active.y - 0.6 + i * 1.2 }));
         });
-        for (const action of ['1', '2', '3', '4']) {
+        for (const action of ['m', '6', '1', '2', '3', '4']) {
           await page.keyboard.press(action);
-          const gap = await page.evaluate(() => {
-            const { bounds } = projectT.battle.world;
-            const bottom = projectT.view.toClient({ x: 0, y: bounds.y + bounds.h }).y;
-            return document.querySelector('.hintbar').getBoundingClientRect().top - bottom;
+          await still(page);
+          const { covered, shot } = await page.evaluate(() => {
+            const { battle, view } = projectT;
+            const spots = battle.world.polygon.map(([x, y]) => view.toClient({ x, y }));
+            const covered = ['#bar', '#queue', '#cards', '#cp', '#top'].filter((id) => {
+              const b = document.querySelector(id).getBoundingClientRect();
+              return b.width && spots.some((p) => p.x > b.left && p.x < b.right && p.y > b.top && p.y < b.bottom);
+            });
+            if (spots.some((p) => p.x < 0 || p.x > innerWidth)) covered.push('the edge of the screen');
+            return { covered, shot: view.camera.shot };
           });
-          assert.ok(gap >= 0, `${width}x${height}, battle ${index + 1}, action ${action}: covered by ${-gap}px`);
+          assert.deepEqual(covered, [], `${width}x${height}, battle ${index + 1}, action ${action}`);
+          before ??= shot;
+          assert.deepEqual(shot, before, `${width}x${height}, battle ${index + 1}, action ${action}`);
           await page.keyboard.press('Escape');
+          await still(page);
         }
       }
     }
     assert.deepEqual(errors, []);
     await page.close();
   }));
+});
+
+test('the cards stay on the screen, clear of the character and of every panel, wherever the character stands', { timeout: 180_000 }, async () => {
+  await Promise.all(SIZES.map(async ([width, height]) => {
+    const { page, errors } = await openPage(gameUrl, { viewport: { width, height } });
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.evaluate(() => document.fonts.ready);
+    await page.click('#start');
+    await ready(page);
+    for (const [fx, fy] of [[0.1, 0.1], [0.9, 0.1], [0.5, 0.5], [0.1, 0.9], [0.9, 0.9]]) {
+      const wrong = await page.evaluate(async ([a, b]) => {
+        const { battle, view } = projectT;
+        const { bounds } = battle.world;
+        const spot = { x: bounds.x + bounds.w * a, y: bounds.y + bounds.h * b };
+        Object.assign(battle.active, spot);
+        Object.assign(view.units[battle.activeId], spot);
+        await new Promise((done) => setTimeout(done, 300));
+        const problems = [];
+        const buttons = [...document.querySelectorAll('#actions button')];
+        if (buttons.length < 6) problems.push(`${buttons.length} buttons`);
+        const panels = ['#bar', '#queue', '#cards', '#cp', '#top'].map((id) => document.querySelector(id)).filter((e) => e.offsetWidth);
+        const face = view.figureBox(battle.active);
+        for (const button of buttons) {
+          const r = button.getBoundingClientRect();
+          const name = button.innerText.replace(/\s+/g, ' ');
+          if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) problems.push(`${name} leaves the screen`);
+          const mid = [r.left + r.width / 2, r.top + r.height / 2];
+          if (!button.contains(document.elementFromPoint(...mid))) problems.push(`${name} is covered`);
+          for (const panel of panels) {
+            const p = panel.getBoundingClientRect();
+            if (Math.min(r.right, p.right) - Math.max(r.left, p.left) > 1 && Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top) > 1) problems.push(`${name} touches #${panel.id}`);
+          }
+          if (face.x > r.left && face.x < r.right && face.y > r.top && face.y < r.bottom) problems.push(`${name} covers the character`);
+        }
+        return problems;
+      }, [fx, fy]);
+      assert.deepEqual(wrong, [], `${width}x${height}, character at ${fx}, ${fy}`);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }));
+});
+
+test('nobody walks until Move is chosen, and a walk leaves the turn open', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const state = () => page.evaluate(() => ({ x: projectT.battle.active.x, id: projectT.battle.activeId, turns: projectT.battle.turns, reach: Boolean(projectT.view.reach) }));
+  const start = await state();
+  assert.equal(start.reach, false);
+  const spot = { x: start.x + 1, y: await page.evaluate(() => projectT.battle.active.y) };
+  await clickAt(page, spot);
+  await wholeField(page);
+  await clickAt(page, spot);
+  assert.deepEqual(await state(), start, 'neither the close-up nor the whole field lets the ground be pressed');
+  await page.keyboard.press('Escape');
+  await ready(page);
+  await page.click('#actions .move');
+  await still(page);
+  assert.equal((await state()).reach, true);
+  await page.keyboard.press('Escape');
+  await ready(page);
+  assert.deepEqual(await state(), start, 'Back does not walk');
+  await page.click('#actions .move');
+  await clickAt(page, spot);
+  await page.waitForFunction((x) => projectT.mode === 'move' && Math.abs(projectT.battle.active.x - x) > 0.5, start.x);
+  const after = await state();
+  assert.deepEqual([after.id, after.turns, after.reach], [start.id, start.turns, false], 'the same turn goes on, with the cards');
+  await page.keyboard.press('1');
+  assert.equal(await modeOf(page), 'aim', 'an action can follow');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => (projectT.battle.active.moveLeft = 0));
+  await page.keyboard.press('m');
+  assert.equal((await state()).reach, false);
+  assert.match(await page.textContent('#hint'), /No walking left/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Combat Points stand right above the party', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.click('#start');
+  for (const [width, height] of [[1280, 760], [1100, 580], [390, 780]]) {
+    await page.setViewportSize({ width, height });
+    const gap = await page.evaluate(() => document.querySelector('#cards').getBoundingClientRect().top - document.querySelector('#cp').getBoundingClientRect().bottom);
+    assert.ok(gap >= 0 && gap < 12, `${width}x${height}: ${gap}px`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+for (const [width, height, touch] of [[390, 780, true], [1280, 760, false]]) {
+  test(`an enemy right behind the boss can be picked and hit, ${width}x${height}`, async () => {
+    const { page, errors } = await openPage(gameUrl, { viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    await page.evaluate(() => (projectT.view.speed = 20));
+    await page.click('#start');
+    await ready(page);
+    await page.evaluate(() => projectT.startBattle(2, projectT.createParty()));
+    await ready(page);
+    const small = await page.evaluate(() => {
+      const { battle, view } = projectT;
+      const boss = battle.units.find((u) => u.stats.icon === 'boss') ?? battle.units.filter((u) => u.side === 'enemy').sort((a, b) => b.r - a.r)[0];
+      const other = battle.units.find((u) => u.side === 'enemy' && u !== boss);
+      battle.world.boxes.length = battle.world.posts.length = 0;
+      const { bounds } = battle.world;
+      const middle = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 };
+      const gap = boss.r + other.r + 0.1;
+      Object.assign(boss, middle);
+      Object.assign(other, view.camera.turned ? { x: middle.x + gap, y: middle.y } : { x: middle.x, y: middle.y - gap });
+      Object.assign(battle.active, view.camera.turned ? { x: other.x, y: other.y + 1.4 } : { x: other.x + 1.4, y: other.y });
+      for (const u of battle.units) Object.assign(view.units[u.id], { x: u.x, y: u.y });
+      return { id: other.id, name: other.name, hp: other.hp };
+    });
+    await page.keyboard.press('1');
+    await still(page);
+    await page.waitForTimeout(200);
+    const spot = await page.evaluate((id) => {
+      const { battle, view } = projectT;
+      const { x, y, h } = view.figureBox(battle.units[id]);
+      return { x, y: y - 0.36 * h, hidden: view.units[id].hidden };
+    }, small.id);
+    assert.equal(spot.hidden, true, 'the boss hides it');
+    for (let i = 0; i < 3 && (await modeOf(page)) === 'aim'; i++) await (touch ? page.touchscreen.tap(spot.x, spot.y) : page.mouse.click(spot.x, spot.y));
+    const hurt = await page.evaluate(() => projectT.battle.units.filter((u) => u.hp < u.stats.HP && u.side === 'enemy').map((u) => u.id));
+    assert.deepEqual(hurt, [small.id]);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('with the zoom off, the whole field stays in view and every action works from the round buttons', async () => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  await page.keyboard.press('h');
+  await page.click('#zoom');
+  await page.keyboard.press('h');
+  await ready(page);
+  const shot = () => page.evaluate(() => projectT.view.focus);
+  assert.equal(await shot(), null);
+  assert.equal(await page.locator('#actions.dock button').count(), 6);
+  await page.click('#actions .move');
+  assert.equal(await page.evaluate(() => projectT.walking), true);
+  await page.keyboard.press('Escape');
+  const turn = await page.evaluate(() => projectT.battle.turns);
+  await page.click('#actions .wait');
+  await page.waitForFunction((n) => projectT.battle.turns > n && projectT.mode === 'move', turn);
+  assert.equal(await shot(), null);
+  assert.deepEqual(errors, []);
+  await page.close();
 });
 
 test('an enemy behind an obstacle cannot be hit, and the turn can go on', async () => {
@@ -267,7 +486,7 @@ test('an enemy behind an obstacle cannot be hit, and the turn can go on', async 
     put(battle.alive('enemy')[0], 12, 3);
   });
   await page.keyboard.press('1');
-  assert.match(await page.textContent('#hint'), /Behind cover/);
+  assert.match(await page.textContent('#hint'), /behind cover/);
   await clickAt(page, { x: 12, y: 3 });
   assert.equal(await modeOf(page), 'aim', 'the attack is not used');
   await page.keyboard.press('Escape');
@@ -342,8 +561,10 @@ test('a damage boost glows in the arena and shows its icon on the card and in th
     arena: projectT.view.units[n].buff,
     card: Number(document.querySelector(`#cards [data-id="${n}"] .pins`).textContent),
   }), id);
+  await startWalk(page);
   await clickAt(page, spot);
   await ready(page);
+  await page.waitForFunction((n) => projectT.battle.units[n].buff === 2, id);
   assert.deepEqual(await shown(), { left: 2, arena: 2, card: 2 });
   await page.locator(`#cards .hero[data-id="${id}"]`).hover();
   assert.match(await page.textContent('#statpop .all'), /Damage boost2\+20% ATK and MAG/);
@@ -364,9 +585,10 @@ for (const press of ['click', 'tap']) {
     await page.evaluate(() => (projectT.view.speed = 20));
     await page.click('#start');
     await ready(page);
+    await startWalk(page);
     await page.locator('#cards .hero').nth(1)[press]();
     const box = await page.locator('#statpop').boundingBox();
-    const spot = { x: box.x + 100, y: box.y + 150 };
+    const spot = { x: box.x + 100, y: box.y + 20 };
     // The active hero stands behind the popup, next to an enemy, so any click there would move or attack.
     await page.evaluate((s) => {
       const { battle, view } = projectT;
@@ -386,12 +608,14 @@ for (const press of ['click', 'tap']) {
       else await page.mouse.click(spot.x, spot.y);
       await page.waitForTimeout(100);
     };
+    await still(page);
     const aiming = await state();
     assert.match(aiming, /^\["aim"/);
     await press2();
     assert.equal(await state(), aiming, 'no attack');
     assert.equal(await page.locator('#statpop').isVisible(), true, 'it stays open');
     await page.click('#cancel');
+    await startWalk(page);
     await page.locator('#cards .hero').nth(1)[press]();
     const moving = await state();
     await press2();
@@ -420,42 +644,6 @@ test('Enter uses the chosen action even when a hero card has the keyboard focus'
   await page.keyboard.press('Enter');
   await page.locator('#cards .hero').first().evaluate((card) => card.blur());
   assert.equal(await page.locator('#statpop').isVisible(), true, 'without an action, Enter keeps the stats open');
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
-test('the arena keeps its size and place while aiming, and is not squeezed in a small window', async () => {
-  const { page, errors } = await openPage(gameUrl);
-  await page.evaluate(() => (projectT.view.speed = 20));
-  await page.click('#start');
-  await page.evaluate(() => {
-    const party = projectT.createParty();
-    party.cp = 5;
-    party.heroes.forEach((h) => (h.ult = 100));
-    projectT.startBattle(0, party);
-  });
-  await ready(page);
-  // Text sizes settle once the web fonts are in.
-  await page.waitForLoadState('load');
-  await page.evaluate(() => document.fonts.ready);
-  const stage = () => page.evaluate(async () => {
-    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
-    const { top, height } = document.querySelector('.stage').getBoundingClientRect();
-    return { top, height };
-  });
-  for (const [width, height] of [[390, 780], [720, 800], [800, 600], [1000, 600], [1100, 580], [1280, 760], [1601, 900]]) {
-    await page.setViewportSize({ width, height });
-    const before = await stage();
-    if (width === 800) assert.ok(before.height > 205, `${before.height}px at 800 x 600`);
-    for (const key of ['1', '2', '3', '4']) {
-      await page.keyboard.press(key);
-      assert.equal(await modeOf(page), 'aim');
-      assert.deepEqual(await stage(), before, `${width} x ${height}, action ${key}`);
-      await page.keyboard.press('q');
-      assert.deepEqual(await stage(), before, `${width} x ${height}, action ${key}, other aim`);
-      await page.keyboard.press('Escape');
-    }
-  }
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -508,12 +696,19 @@ test('the next-turn pointer matches the real wait for every action, with and wit
     await page.keyboard.press('1');
     await page.keyboard.press('Escape');
     if (move) {
+      await startWalk(page);
       await clickAt(page, { x: 10, y: 7 });
       await page.waitForFunction(() => projectT.mode === 'move' && projectT.battle.active.moved);
     }
     const pointer = () => page.evaluate(() => Number(document.querySelector('#queue .mine span').textContent));
-    let shown = await pointer(); // for Wait: what the screen shows before anything is chosen
-    if (key < 5) {
+    await ready(page);
+    assert.equal(await page.locator('#queue .mine').count(), 0, 'nothing is shown before an action is chosen');
+    let shown;
+    if (key === 5) {
+      await page.mouse.move(2, 400);
+      await page.hover('#actions .wait'); // Wait ends the turn at once, so pointing at it shows where that lands
+      shown = await pointer();
+    } else {
       await page.keyboard.press(String(key));
       assert.equal(await modeOf(page), 'aim', `hero ${id}, action ${key}`);
       shown = await pointer();
@@ -569,30 +764,26 @@ test('the pointer shows the action chosen by key, even with the mouse resting on
   await ready(page);
   const pointer = async () => {
     await page.waitForTimeout(150); // the browser reports a new button under a still mouse a moment later
-    return page.evaluate(() => Number(document.querySelector('#queue .mine span').textContent));
+    return page.evaluate(() => Number(document.querySelector('#queue .mine span')?.textContent ?? NaN));
   };
   const ticks = (key) => page.evaluate((k) => {
     const { battle } = projectT;
-    return Math.round(battle.delayFor(battle.active, k === 5 ? battle.waitPercent() : battle.active.abilities[k - 1].delay));
+    return Math.round(battle.delayFor(battle.active, k === 'wait' ? battle.waitPercent() : battle.active.abilities[k - 1].delay));
   }, key);
-  const buttons = page.locator('#actions button');
-  for (const rest of [5, 1, 4]) {
-    await page.mouse.move(640, 300);
-    await buttons.nth(rest - 1).hover();
-    assert.equal(await pointer(), await ticks(rest), `pointing at ${rest} previews it`);
+  for (const rest of ['.wait', '.move', '.attack', '.ult']) {
+    await page.mouse.move(640, 740);
+    await page.hover(`#actions ${rest}`);
+    if (rest === '.wait') assert.equal(await pointer(), await ticks('wait'));
     for (const key of [1, 2, 3, 4]) {
       await page.keyboard.press(String(key));
       assert.equal(await modeOf(page), 'aim');
       assert.equal(await pointer(), await ticks(key), `mouse on ${rest}, chose ${key}`);
       await page.keyboard.press('Escape');
-      assert.equal(await pointer(), await ticks(5), `mouse on ${rest}, cancelled ${key}`);
+      await ready(page);
+      const after = await pointer();
+      assert.ok(Number.isNaN(after) || (rest === '.wait' && after === (await ticks('wait'))), `mouse on ${rest}, cancelled ${key}: ${after}`);
     }
   }
-  await page.keyboard.press('4');
-  await buttons.nth(0).hover();
-  assert.equal(await pointer(), await ticks(1), 'moving onto another button still previews it');
-  await page.mouse.move(640, 300);
-  assert.equal(await pointer(), await ticks(4), 'moving away shows the chosen action again');
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -637,12 +828,13 @@ for (const touch of [false, true]) {
     await page.evaluate(() => (projectT.view.speed = 20));
     await page.click('#start');
     await ready(page);
+    await startWalk(page);
     const foe = await page.evaluate(() => {
       const { battle, view } = projectT;
       const hero = battle.active;
       const [a, ...others] = battle.units.filter((u) => u.side === 'enemy');
       battle.world.boxes.length = battle.world.posts.length = 0;
-      for (const [i, u] of [a, ...others].entries()) Object.assign(u, { x: hero.x + (i ? 9 + i : 1.4), y: hero.y - (i ? i * 2 : 0) });
+      for (const [i, u] of [a, ...others].entries()) Object.assign(u, { x: hero.x + (i ? 9 + i : 1.8), y: hero.y - (i ? i * 2 : 0) });
       for (const u of battle.units) Object.assign(view.units[u.id], { x: u.x, y: u.y });
       a.hp = 123;
       return { id: a.id, name: a.name, ...view.toClient(a) };
@@ -652,13 +844,13 @@ for (const touch of [false, true]) {
       const box = pop.getBoundingClientRect();
       return pop.hidden ? null : { text: pop.innerText, stats: pop.querySelectorAll('li').length, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
     });
-    const point = () => (touch ? page.touchscreen.tap(foe.x, foe.y) : page.mouse.move(foe.x, foe.y));
+    const point = async () => (await still(page), touch ? page.touchscreen.tap(foe.x, foe.y) : page.mouse.move(foe.x, foe.y));
     assert.equal(await panel(), null, 'nothing shows before the player asks');
     await point();
     const shown = await panel();
     assert.ok(shown.text.includes(foe.name) && shown.text.includes('123/'), shown.text);
     assert.equal(shown.stats, 6);
-    assert.ok(shown.left > foe.x || shown.right < foe.x, 'it does not cover the enemy');
+    assert.ok(shown.left > foe.x || shown.right < foe.x || shown.top > foe.y || shown.bottom < foe.y, 'it does not cover the enemy');
     if (touch) {
       const move = () => page.evaluate(() => {
         const { battle, view, mode } = projectT;
@@ -681,9 +873,11 @@ for (const touch of [false, true]) {
     await page.keyboard.press('1');
     await point();
     assert.equal(await modeOf(page), 'aim', 'looking does not attack');
-    assert.ok((await panel()).text.includes(foe.name));
+    // On a phone the bar at the bottom says who the target is, so nothing lies over the arena.
+    if (touch) assert.match(await page.textContent('#hint'), new RegExp(`${foe.name}123/`));
+    else assert.ok((await panel()).text.includes(foe.name));
     // A click on the panel goes to the arena behind it.
-    assert.equal(await page.evaluate(() => {
+    if (!touch) assert.equal(await page.evaluate(() => {
       const box = document.querySelector('#foepop').getBoundingClientRect();
       return document.elementFromPoint(box.left + 9, box.top + 9).id;
     }), 'field');
@@ -736,6 +930,7 @@ async function targetPractice(page, shape) {
     projectT.startBattle(0, party);
   });
   await ready(page);
+  await wholeField(page);
   return page.evaluate((id) => {
     const { battle, view } = projectT;
     const hero = battle.active;
@@ -765,7 +960,7 @@ const aimState = (page) => page.evaluate(() => {
   return {
     mode, targets: view.aim?.targets.map((u) => u.id) ?? [],
     hurt: battle.units.filter((u) => u.hp < u.stats.HP).map((u) => u.id),
-    panel: pop.hidden ? null : pop.querySelector('h2').textContent,
+    panel: pop.hidden ? document.querySelector('#hint b')?.textContent ?? null : pop.querySelector('h2').textContent,
     hint: document.querySelector('#hint').textContent,
   };
 });
@@ -900,6 +1095,7 @@ const onEveryArena = async (page, check) => {
   for (let index = 0; index < 3; index++) {
     await page.evaluate((i) => projectT.startBattle(i, projectT.createParty()), index);
     await ready(page);
+    await startWalk(page);
     await check(index);
   }
 };
@@ -920,7 +1116,7 @@ for (const [name, options] of [['mouse', {}], ['touch', { viewport: { width: 390
           const { x, y, r, h } = view.figureBox(u);
           const spots = [[0, -0.8], [0, 0], [0, 0.9], [-0.6, 0.3], [0.6, 0.3]].map(([a, b]) => ({ x: Math.round(x + a * r), y: Math.round(y + b * h) })); // taps come in whole pixels
           // Not where a nearer enemy is drawn over this one.
-          return { name: u.name, spots: spots.filter((p) => !enemies.some((v) => v.y > u.y && view.isDrawnAt(v, p.x, p.y))) };
+          return { name: u.name, spots: spots.filter((p) => !enemies.some((v) => view.camera.depth(v.x, v.y) > view.camera.depth(u.x, u.y) && view.isDrawnAt(v, p.x, p.y))) };
         });
       });
       for (const foe of foes) {
@@ -999,14 +1195,14 @@ test('2.5D: a unit behind any obstacle can still be seen, and the obstacle is so
         return page.evaluate(([at, k]) => {
           const { view } = projectT;
           const [r, g, b] = view.g.getImageData(Math.round(at.x * view.dpr), Math.round(at.y * view.dpr), 1, 1).data;
-          return { alpha: view.blocks[k].alpha, red: r - (g + b) / 2 };
+          return { alpha: view.blocks[k].alpha, color: [r, g, b] };
         }, [p, i]);
       };
       const empty = await look(false);
       const hidden = await look(true);
       const why = JSON.stringify({ index, i, empty, hidden });
-      assert.ok(empty.alpha > 0.95 && empty.red < 10, why);
-      assert.ok(hidden.alpha < 0.4 && hidden.red > 40, why);
+      assert.ok(empty.alpha > 0.95, why);
+      assert.ok(hidden.alpha < 0.4 && Math.hypot(...hidden.color.map((c, n) => c - empty.color[n])) > 25, why);
     }
   });
   assert.deepEqual(errors, []);
@@ -1018,6 +1214,7 @@ test('2.5D: the panel under a resting mouse is right after enemies have moved', 
   await page.evaluate(() => (projectT.view.speed = 20));
   await page.click('#start');
   await ready(page);
+  await wholeField(page);
   const spot = await page.evaluate(() => {
     const { battle, view } = projectT;
     const { x, y } = view.figureBox(battle.alive('enemy')[0]);
@@ -1026,8 +1223,9 @@ test('2.5D: the panel under a resting mouse is right after enemies have moved', 
   await page.mouse.move(spot.x, spot.y);
   assert.equal(await page.isVisible('#foepop'), true);
   await page.evaluate(() => Object.assign(projectT.battle.alive('enemy')[0], { x: 10.8, y: 11.3 }));
-  await page.keyboard.press('1');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('6');
+  await ready(page);
+  await wholeField(page);
   assert.equal(await page.isVisible('#foepop'), false);
   assert.deepEqual(errors, []);
   await page.close();

@@ -66,40 +66,77 @@ const FIGURES = {
   ],
 };
 
+const HEROES = new Set(['sword', 'shield', 'spear', 'bow']);
+
 // Metres per figure unit. The boss is wide, so it needs less height to look large.
 export const figureSize = (u) => u.r * (u.stats.icon === 'crown' ? 1.9 : 2.5);
 export const figureHeight = (u) => figureSize(u) * (u.stats.icon === 'crown' ? 1.82 : 1.6);
 
-// `size`: pixels per figure unit. `flash`: 0 to 1, turns the figure white for a moment.
-export function drawFigure(g, icon, x, y, size, { left = false, flash = 0 } = {}) {
-  const paint = (color) => {
-    for (const p of FIGURES[icon]) {
-      g.save();
-      if (p.sx) {
-        g.translate(p.x, p.y);
-        g.scale(p.sx, p.sy);
-      }
-      if (p.width) {
-        g.strokeStyle = color || p.color;
-        g.lineWidth = p.width;
-        g.stroke(p.path);
-      } else {
-        g.fillStyle = color || p.color;
-        g.fill(p.path);
-      }
-      g.restore();
+// Each figure is a cardboard piece with a white cut edge. It is painted once into a picture, because the edge is slow to draw.
+const FRAME = { x: -1.5, y: -2.2, w: 3, h: 2.5 }; // the part of the figure's own units that the picture shows
+const EDGE = 0.13;
+const pictures = new Map();
+
+function paint(g, icon, { edge = false, color } = {}) {
+  for (const p of FIGURES[icon]) {
+    g.save();
+    if (p.sx) {
+      g.translate(p.x, p.y);
+      g.scale(p.sx, p.sy);
     }
-  };
+    g.fillStyle = g.strokeStyle = color || p.color;
+    g.lineWidth = (p.width || 0) + (edge ? EDGE / Math.sqrt((p.sx || 1) * (p.sy || 1)) : 0);
+    if (p.width || edge) g.stroke(p.path);
+    if (!p.width) g.fill(p.path);
+    g.restore();
+  }
+}
+
+// `size`: pixels per figure unit. The picture comes in a few sizes, so small figures stay smooth.
+function picture(icon, size, white) {
+  const level = 2 ** Math.max(4, Math.min(9, Math.ceil(Math.log2(size))));
+  const key = `${icon} ${level} ${white}`;
+  if (!pictures.has(key)) {
+    const c = document.createElement('canvas');
+    c.width = FRAME.w * level;
+    c.height = FRAME.h * level;
+    const g = c.getContext('2d');
+    g.scale(level, level);
+    g.translate(-FRAME.x, -FRAME.y);
+    g.lineCap = g.lineJoin = 'round';
+    paint(g, icon, { edge: true, color: white ? '#fff' : '#fffdf6' });
+    if (!white) paint(g, icon);
+    pictures.set(key, c);
+  }
+  return pictures.get(key);
+}
+
+// `size`: pixels per figure unit. `density`: device pixels per pixel. `flash`: 0 to 1, turns the figure white for a moment.
+export function drawFigure(g, icon, x, y, size, { left = false, flash = 0, density = 1 } = {}) {
   g.save();
   g.translate(x, y);
   g.scale(left ? -size : size, size);
-  g.lineCap = g.lineJoin = 'round';
-  paint();
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(picture(icon, size * density, false), FRAME.x, FRAME.y, FRAME.w, FRAME.h);
   if (flash > 0) {
     g.globalAlpha *= flash;
-    paint('#fff');
+    g.drawImage(picture(icon, size * density, true), FRAME.x, FRAME.y, FRAME.w, FRAME.h);
   }
   g.restore();
+}
+
+// The face, for the party and the turn order: a square picture, `size` pixels wide.
+export function faceOf(icon, size) {
+  const c = document.createElement('canvas');
+  c.className = 'face';
+  c.width = c.height = size * 2;
+  const g = c.getContext('2d');
+  const [y, half] = HEROES.has(icon) ? [-1.12, 0.52] : [-0.92, 0.98];
+  g.scale(size / half, size / half);
+  g.translate(half, half - y);
+  g.lineCap = g.lineJoin = 'round';
+  paint(g, icon);
+  return c;
 }
 
 const probe = document.createElement('canvas').getContext('2d');
