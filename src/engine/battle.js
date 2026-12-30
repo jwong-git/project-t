@@ -1,5 +1,6 @@
 // Battle rules. No drawing here: every action returns a list of events for the screen to play.
 import { createWorld, pathFree, pointFree, pointToSegment, dist, viewOf } from './geometry.js';
+import { fitHero, statsWith, unlockedBy } from './gems.js';
 import { reachField } from './pathing.js';
 import { aimAt, aimPoints, targetsOf, touches } from './shapes.js';
 
@@ -13,19 +14,24 @@ export function baseDamage(power, attack, defence) {
   return ((power / 100) * attack * attack) / (attack + defence);
 }
 
+// What an ability does. A heal gives HP; a strike takes it. Others only shield, shift turns or guard.
+export const isHeal = (a) => a.target === 'ally' && Boolean(a.power) && !a.shield;
+export const isStrike = (a) => a.target !== 'ally' && Boolean(a.power);
+
 export function createParty(data) {
   return {
     cp: data.rules.cp.start,
-    heroes: data.rules.party.map((key) => ({ key, hp: data.units[key].HP, mp: data.units[key].MP, ult: 0 })),
+    heroes: data.rules.party.map((key) => ({ key, hp: data.units[key].HP, mp: data.units[key].MP, ult: 0, slots: Array(data.gems?.slots ?? 0).fill(null) })),
+    bag: [],
   };
 }
 
 export function restParty(party, data) {
   const { rules, units } = data;
   return {
-    cp: party.cp,
+    ...party,
     heroes: party.heroes.map((h) => {
-      const max = units[h.key].HP;
+      const max = h.maxHp ?? units[h.key].HP;
       const hp = Math.min(max, h.hp + Math.round((max * rules.betweenBattles.healPercent) / 100));
       return { ...h, hp, ult: rules.ult.carriesOver ? h.ult : 0 };
     }),
@@ -39,6 +45,8 @@ export class Battle {
     this.index = index;
     this.rng = rng;
     this.def = data.battles[index];
+    this.guard = null; // the unit whose Fortress protects its side: nobody there can fall
+    this.carried = { bag: party.bag ?? [], nextGem: party.nextGem ?? 0, unlockAll: Boolean(party.unlockAll) };
     this.world = createWorld(this.def.arena);
     this.cp = party.cp;
     this.time = 0;
@@ -50,11 +58,12 @@ export class Battle {
     const total = {};
     for (const e of this.def.enemies) total[e.unit] = (total[e.unit] || 0) + 1;
     this.units = [
-      ...party.heroes.map((h, i) => this.#createUnit(h.key, this.def.heroes[i], h, data.units[h.key].name)),
+      ...party.heroes.map((h, i) => this.#createHero(h, this.def.heroes[i])),
       ...this.def.enemies.map((e) => {
         counts[e.unit] = (counts[e.unit] || 0) + 1;
         const name = data.units[e.unit].name + (total[e.unit] > 1 ? ` ${counts[e.unit]}` : '');
-        return this.#createUnit(e.unit, e.at, { hp: data.units[e.unit].HP, mp: 0, ult: 0 }, name);
+        const stats = this.#grown(data.units[e.unit]);
+        return this.#createUnit(e.unit, e.at, { hp: stats.HP, mp: 0, ult: 0 }, name, stats);
       }),
     ];
     this.units.forEach((u, i) => (u.id = i));
@@ -63,12 +72,27 @@ export class Battle {
     for (const u of this.units) u.counter = this.delayFor(u, 100);
   }
 
-  #createUnit(key, at, state, name) {
-    const stats = this.data.units[key];
+  // Enemies of later battles are stronger, to match the gems: battles.json says by how many percent.
+  #grown(stats) {
+    if (!this.def.grow) return stats;
+    const grown = { ...stats };
+    for (const [stat, percent] of Object.entries(this.def.grow)) grown[stat] = Math.round(stats[stat] * (1 + percent / 100));
+    return grown;
+  }
+
+  #createHero(hero, at) {
+    const { data } = this;
+    const state = fitHero(data, hero);
+    const stats = statsWith(data, hero.key, hero.slots);
+    const unit = this.#createUnit(hero.key, at, state, stats.name, stats, unlockedBy(data, hero.key, hero.slots, this.carried.unlockAll));
+    return Object.assign(unit, { slots: hero.slots ?? [] });
+  }
+
+  #createUnit(key, at, state, name, stats, more = []) {
     return {
       key, name, stats, side: stats.side, r: stats.radius, x: at[0], y: at[1],
-      hp: state.hp, mp: state.mp, ult: state.ult, buff: 0, moveLeft: 0, moved: false, counter: 0,
-      abilities: stats.abilities.map((id) => ({ id, ...this.data.abilities[id] })),
+      hp: state.hp, mp: state.mp, ult: state.ult, buff: 0, shield: 0, shifted: false, moveLeft: 0, moved: false, counter: 0,
+      abilities: [...stats.abilities, ...more].map((id) => ({ id, ...this.data.abilities[id] })),
     };
   }
 
@@ -84,17 +108,37 @@ export class Battle {
     return this.alive(unit.side === 'hero' ? 'enemy' : 'hero');
   }
 
-  // Whom an ability can be used on: foes, or hurt units of the own side, the caster included.
+  // Whom an ability can be used on: foes, or units of the own side that it does something for, the caster included.
   // The fallen cannot be healed. The AI passes a copy of the caster that stands elsewhere; the copy counts, not the original.
   candidates(unit, ability) {
-    if (ability.target !== 'ally') return this.foesOf(unit);
-    return this.alive(unit.side).map((u) => (u.id === unit.id ? unit : u)).filter((u) => u.hp < u.stats.HP);
+    if (ability.target !== 'ally') return isStrike(ability) ? this.foesOf(unit) : this.foesOf(unit).filter((u) => this.canShift(u));
+    return this.alive(unit.side)
+      .map((u) => (u.id === unit.id ? unit : u))
+      .filter((u) =>
+        ability.guard ||
+        (isHeal(ability) && u.hp < u.stats.HP) ||
+        (ability.shield && u.shield < this.healPower(unit, ability)) ||
+        (ability.shift && this.canShift(u)));
+  }
+
+  // A coming turn can be moved only once, sooner or later, until that unit has acted. The one acting now has no coming turn yet.
+  canShift(unit) {
+    return !unit.shifted && unit.id !== this.activeId;
+  }
+
+  // Where this ability would move each target's coming turn to: unit id -> ticks from now.
+  shiftsOf(ability, targets) {
+    const moved = new Map();
+    if (!ability.shift) return moved;
+    for (const u of targets) if (this.canShift(u)) moved.set(u.id, Math.max(0, u.counter + ability.shift * (u.stats.steady ?? 1)));
+    return moved;
   }
 
   exportParty() {
     return {
+      ...this.carried,
       cp: this.cp,
-      heroes: this.units.filter((u) => u.side === 'hero').map((u) => ({ key: u.key, hp: u.hp, mp: u.mp, ult: u.ult })),
+      heroes: this.units.filter((u) => u.side === 'hero').map((u) => ({ key: u.key, hp: u.hp, mp: u.mp, ult: u.ult, slots: u.slots, maxHp: u.stats.HP, maxMp: u.stats.MP })),
     };
   }
 
@@ -113,8 +157,9 @@ export class Battle {
   }
 
   // The coming turns, if the active unit uses `actionPercent` now and everyone attacks after that.
-  forecast(actionPercent = 100, length = this.rules.queueLength) {
-    const entries = this.alive().map((unit) => ({ unit, counter: unit.counter }));
+  // `shifts`: turns that the action moves, see shiftsOf().
+  forecast(actionPercent = 100, length = this.rules.queueLength, shifts = new Map()) {
+    const entries = this.alive().map((unit) => ({ unit, counter: shifts.get(unit.id) ?? unit.counter }));
     const mine = entries.find((e) => e.unit === this.active);
     if (mine) mine.counter = this.delayFor(mine.unit, actionPercent);
     const out = [];
@@ -135,6 +180,7 @@ export class Battle {
     for (const u of this.alive()) u.counter -= ticks;
     this.#passTime(ticks, events);
     this.activeId = unit.id;
+    if (this.guard === unit.id) this.guard = null;
     this.turns++;
     unit.moveLeft = unit.stats.MOV;
     unit.moved = false;
@@ -143,10 +189,12 @@ export class Battle {
     return events;
   }
 
-  #endTurn(actionPercent) {
+  #endTurn(actionPercent, abilityId = null) {
     const unit = this.active;
     if (unit.buff > 0) unit.buff--;
+    this.lastAbility = abilityId; // for the statistics of the automatic runs
     unit.counter = this.delayFor(unit, actionPercent);
+    unit.shifted = false;
     unit.moveLeft = 0;
   }
 
@@ -222,8 +270,16 @@ export class Battle {
     if (ability.mp && unit.mp < ability.mp) return `Needs ${ability.mp} MP`;
     if (ability.cp && this.cp < ability.cp) return `Needs ${ability.cp} CP`;
     if (ability.kind === 'ult' && unit.ult < this.rules.ult.max) return 'Not full';
-    if (ability.target === 'ally' && !this.candidates(unit, ability).length) return 'Nobody is hurt';
+    if ((ability.target === 'ally' || !isStrike(ability)) && !this.candidates(unit, ability).length) {
+      if (isHeal(ability)) return 'Nobody is hurt';
+      return ability.shield ? 'All have a shield' : 'Turns already moved';
+    }
     return null;
+  }
+
+  // Some abilities fly over obstacles.
+  #viewFor(ability, viewOn) {
+    return ability.ignoresCover ? () => ({ clear: true }) : viewOn;
   }
 
   // What this unit sees of each other one, worked out once each. It always sees itself.
@@ -236,18 +292,19 @@ export class Battle {
   }
 
   targets(unit, ability, aim, viewOn = this.sightOf(unit)) {
-    return targetsOf(ability, unit, aim, this.candidates(unit, ability), viewOn);
+    return targetsOf(ability, unit, aim, this.candidates(unit, ability), this.#viewFor(ability, viewOn));
   }
 
   // Units this aim would reach if no obstacle hid them.
   shielded(unit, ability, aim, viewOn = this.sightOf(unit)) {
+    if (ability.ignoresCover) return [];
     return this.candidates(unit, ability).filter((foe) => touches(ability, unit, aim, foe) && !touches(ability, unit, aim, foe, viewOn(foe)));
   }
 
   // Where to aim to hit this foe, or null if no aim does. For a foe partly behind an obstacle, that is a part that shows.
   aimPoint(unit, ability, foe, viewOn = this.sightOf(unit)) {
     if (!touches(ability, unit, aimAt(ability, unit, foe), foe)) return null;
-    return aimPoints(unit, foe, viewOn(foe)).find((p) => this.targets(unit, ability, aimAt(ability, unit, p), viewOn).includes(foe)) ?? null;
+    return aimPoints(unit, foe, this.#viewFor(ability, viewOn)(foe)).find((p) => this.targets(unit, ability, aimAt(ability, unit, p), viewOn).includes(foe)) ?? null;
   }
 
   // Units in range that an obstacle hides.
@@ -265,17 +322,19 @@ export class Battle {
       .sort((a, b) => order(a) - order(b));
   }
 
-  #boost(unit) {
-    return unit.buff > 0 ? 1 + this.rules.bubbles.types.buff.statPercent / 100 : 1;
+  // A damage boost raises ATK and MAG.
+  #boost(unit, stat) {
+    return unit.buff > 0 && (stat === 'ATK' || stat === 'MAG') ? 1 + this.rules.bubbles.types.buff.statPercent / 100 : 1;
   }
 
-  // How much HP a healing ability gives back: a share of the caster's MAG, with no luck in it.
+  // How much HP a healing ability gives back, or a shield takes: a share of the caster's stat, with no luck in it.
   healPower(unit, ability) {
-    return Math.round((ability.power / 100) * unit.stats[ability.stat] * this.#boost(unit));
+    return Math.round((ability.power / 100) * unit.stats[ability.stat] * this.#boost(unit, ability.stat));
   }
 
+  // The usual damage of one hit.
   expectedDamage(unit, ability, foe) {
-    const boost = this.#boost(unit);
+    const boost = this.#boost(unit, ability.stat);
     const defence = ability.stat === 'MAG' ? foe.stats.RES : foe.stats.DEF;
     return baseDamage(ability.power, unit.stats[ability.stat] * boost, defence);
   }
@@ -298,30 +357,86 @@ export class Battle {
       if (ability.kind !== 'skill' && ability.target !== 'ally') this.cp = Math.min(rules.cp.max, this.cp + rules.cp.perOffensiveAction);
     }
     const events = [{ type: 'cast', id: unit.id, ability, aim, from: { x: unit.x, y: unit.y }, mp: unit.mp, cp: this.cp, ult: unit.ult, targets: targets.map((t) => t.id) }];
-    if (ability.target === 'ally') {
-      const amount = this.healPower(unit, ability);
-      for (const target of targets) {
-        const healed = Math.min(target.stats.HP - target.hp, amount);
-        target.hp += healed;
-        events.push({ type: 'heal', id: target.id, by: unit.id, amount: healed, hp: target.hp });
-      }
-      this.#endTurn(ability.delay);
-      return events;
+    if (ability.target === 'ally') this.#support(unit, ability, targets, events);
+    else {
+      if (isStrike(ability)) for (const target of targets) this.#strike(unit, ability, target, events);
+      if (ability.push) this.#push(unit, ability, targets, events);
     }
-    for (const target of targets) {
-      const roll = this.rng.range(rules.damage.randomMin, rules.damage.randomMax);
-      const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(unit, ability, target) * roll));
-      const lost = Math.min(target.hp, damage);
-      target.hp -= lost;
-      if (hero) unit.ult = Math.min(rules.ult.max, unit.ult + rules.ult.perHitDealt);
-      else target.ult = Math.min(rules.ult.max, target.ult + (lost / target.stats.HP) * 100 * rules.ult.perHpPercentLost);
-      if (target.hp === 0) target.buff = 0;
-      events.push({ type: 'hit', id: target.id, by: unit.id, damage, hp: target.hp, ult: target.ult, byUlt: unit.ult });
-      if (this.rng.next() < rules.bubbles.dropChance) this.#addBubble(target, events);
-    }
-    this.#endTurn(ability.delay);
+    this.#shift(ability, targets, events);
+    this.#endTurn(ability.delay, ability.id);
     this.#checkEnd(events);
     return events;
+  }
+
+  #support(unit, ability, targets, events) {
+    if (ability.guard) {
+      this.guard = unit.id;
+      events.push({ type: 'guard', id: unit.id });
+    }
+    if (!ability.power) return;
+    const amount = this.healPower(unit, ability);
+    for (const target of targets) {
+      if (ability.shield) {
+        target.shield = amount;
+        events.push({ type: 'shield', id: target.id, by: unit.id, shield: amount });
+        continue;
+      }
+      const healed = Math.min(target.stats.HP - target.hp, amount);
+      if (!healed) continue;
+      target.hp += healed;
+      events.push({ type: 'heal', id: target.id, by: unit.id, amount: healed, hp: target.hp });
+    }
+  }
+
+  #strike(unit, ability, target, events) {
+    const { rules } = this;
+    const hero = unit.side === 'hero';
+    for (let n = 0; n < (ability.hits ?? 1) && target.hp > 0; n++) {
+      const roll = this.rng.range(rules.damage.randomMin, rules.damage.randomMax);
+      const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(unit, ability, target) * roll));
+      const absorbed = Math.min(target.shield, damage);
+      target.shield -= absorbed;
+      const guarded = this.guard !== null && this.units[this.guard].side === target.side;
+      const lost = Math.min(target.hp - (guarded ? 1 : 0), damage - absorbed);
+      target.hp -= lost;
+      // Many hits by one action fill the gauge once.
+      if (!hero) target.ult = Math.min(rules.ult.max, target.ult + (lost / target.stats.HP) * 100 * rules.ult.perHpPercentLost);
+      else if (!n) unit.ult = Math.min(rules.ult.max, unit.ult + rules.ult.perHitDealt);
+      if (target.hp === 0) target.buff = 0;
+      events.push({ type: 'hit', id: target.id, by: unit.id, damage: guarded ? lost : damage - absorbed, absorbed, shield: target.shield, hp: target.hp, ult: target.ult, byUlt: unit.ult });
+    }
+    if (this.rng.next() < rules.bubbles.dropChance) this.#addBubble(target, events);
+  }
+
+  // Slides living targets away from the caster (push > 0) or towards it. Each stops at the first thing in its way.
+  #push(unit, ability, targets, events) {
+    const away = Math.sign(ability.push);
+    const living = targets.filter((t) => t.hp > 0).sort((a, b) => away * (dist(unit, b) - dist(unit, a)));
+    for (const target of living) {
+      const from = { x: target.x, y: target.y };
+      const gap = dist(unit, target);
+      if (gap < 1e-6) continue;
+      const [dx, dy] = [(away * (target.x - unit.x)) / gap, (away * (target.y - unit.y)) / gap];
+      const far = Math.abs(ability.push) * (target.stats.steady ?? 1);
+      const blockers = this.blockersFor(target);
+      const step = 0.05; // metres
+      for (let d = step; d <= far + 1e-9; d += step) {
+        const [x, y] = [from.x + dx * d, from.y + dy * d];
+        if (!pointFree(this.world, blockers, x, y, target.r)) break;
+        Object.assign(target, { x, y });
+      }
+      const length = dist(from, target);
+      if (length > 0.01) events.push({ type: 'push', id: target.id, by: unit.id, from, to: { x: target.x, y: target.y }, length });
+    }
+  }
+
+  #shift(ability, targets, events) {
+    for (const [id, counter] of this.shiftsOf(ability, targets.filter((t) => t.hp > 0))) {
+      const target = this.units[id];
+      const by = counter - target.counter;
+      Object.assign(target, { counter, shifted: true });
+      events.push({ type: 'shift', id, by, counter });
+    }
   }
 
   waitPercent() {

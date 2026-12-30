@@ -1,0 +1,15 @@
+{
+  "elements": { "P": "Power", "S": "Sorcery", "G": "Guard", "T": "Time", "L": "Limit" },
+  "slots": 3,
+  "maxLevel": 3,
+  "stats": ["HP", "MP", "ATK", "MAG", "DEF", "RES", "SPD", "MOV"],
+  "percentByLevel": [[2, 4], [4, 7], [7, 11]],
+  "flatPerPercent": { "HP": 5, "MP": 0.6, "ATK": 1, "MAG": 0.8, "DEF": 0.9, "RES": 0.8 },
+  "speedShare": 0.5,
+  "movePerPercent": 0.1,
+  "greaterChance": 0.2,
+  "greaterTimes": 2,
+  "limitTimes": 2,
+  "greaterLimitTimes": 3,
+  "rewards": [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 2, 2], [1, 1, 1, 1, 2, 2]]
+}

@@ -1,8 +1,11 @@
-// Plays battles with no screen. Shared by the tests and tools/sim.mjs.
+// Plays battles with no screen. Options: `rulebook` (other data), `gems: true` (random gems, placed before each battle), `unlockAll`. Shared by the tests and tools/sim.mjs.
 import { data } from '../src/data/index.js';
-import { planRandomTurn, planTurn, runPlan } from '../src/engine/ai.js';
-import { Battle, createParty, restParty } from '../src/engine/battle.js';
+import { extraValue, planRandomTurn, planTurn, runPlan } from '../src/engine/ai.js';
+import { Battle, createParty, isHeal, isStrike, restParty } from '../src/engine/battle.js';
+import { giveGems } from '../src/engine/gems.js';
 import { createRng } from '../src/engine/rng.js';
+import { aimAt } from '../src/engine/shapes.js';
+import { fillSlots } from './loadout.js';
 
 export const TURN_LIMIT = 300;
 
@@ -17,12 +20,14 @@ function planBeginnerTurn(battle, rng) {
     const there = spot ? { ...unit, x: spot.x, y: spot.y } : unit;
     for (const ability of unit.abilities) {
       if (battle.blockedReason(unit, ability)) continue;
-      const heal = ability.target === 'ally';
+      const heal = isHeal(ability);
+      const support = !heal && !isStrike(ability);
       for (const target of battle.candidates(there, ability)) {
         if (heal && target.hp / target.stats.HP > 0.5) continue;
+        if ((ability.guard || ability.shield) && target.hp / target.stats.HP > 0.6) continue;
         const point = battle.aimPoint(there, ability, target);
         if (!point) continue;
-        const value = (heal ? 160 : battle.expectedDamage(unit, ability, target)) * (0.4 + 0.6 * rng.next());
+        const value = (heal ? 160 : support ? extraValue(battle, unit, ability, battle.targets(there, ability, aimAt(ability, there, point))) : battle.expectedDamage(unit, ability, target) * (ability.hits ?? 1)) * (0.4 + 0.6 * rng.next());
         if (!best || value > best.value) best = { value, spot, ability, point };
       }
     }
@@ -31,28 +36,36 @@ function planBeginnerTurn(battle, rng) {
   return { path: best.spot && reach.pathTo(best.spot), abilityId: best.ability.id, point: best.point };
 }
 
-export function playBattle(index, party, seed, policy) {
+export function playBattle(index, party, seed, policy, { rulebook = data, watch } = {}) {
   const rng = createRng(seed);
   const slip = createRng(seed + 977);
-  const battle = new Battle(data, index, party, rng);
+  const battle = new Battle(rulebook, index, party, rng);
   while (!battle.result && battle.turns < TURN_LIMIT) {
     battle.nextTurn();
     const mine = battle.active.side === 'hero';
     const random = policy === 'random' || (mine && (policy === 'randomHeroes' || (policy > 0 && slip.next() < policy)));
     if (mine && policy === 'beginner') runPlan(battle, planBeginnerTurn(battle, slip));
     else runPlan(battle, random ? planRandomTurn(battle, rng) : planTurn(battle));
+    watch?.(battle);
   }
   return battle;
 }
 
-export function playRun(seed, policy) {
-  let party = createParty(data);
+export function playRun(seed, policy, options = {}) {
+  const { rulebook = data } = options;
+  let party = createParty(rulebook);
+  if (options.unlockAll) party.unlockAll = true;
+  const stones = createRng(seed * 101 + 7);
   const battles = [];
-  for (let i = 0; i < data.battles.length; i++) {
-    const battle = playBattle(i, party, seed * 31 + i, policy);
+  for (let i = 0; i < rulebook.battles.length; i++) {
+    if (options.gems) {
+      giveGems(rulebook, party, i, stones);
+      fillSlots(rulebook, party, stones, policy === 'smart' ? 'smart' : 'plain');
+    }
+    const battle = playBattle(i, party, seed * 31 + i, policy, options);
     battles.push(battle);
     if (battle.result !== 'win') break;
-    party = restParty(battle.exportParty(), data);
+    party = restParty(battle.exportParty(), rulebook);
   }
   return battles;
 }

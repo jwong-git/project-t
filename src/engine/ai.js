@@ -1,9 +1,34 @@
 // Simple AI: find the spot and action worth the most damage or healing for the time it costs.
+import { isHeal, isStrike } from './battle.js';
 import { dist } from './geometry.js';
 import { aimAt, touches } from './shapes.js';
 import { trimPath } from './pathing.js';
 
 const KO_BONUS = 120;
+
+// What the target would do to the other side with one plain attack, roughly. Moving a turn is worth a share of that.
+function turnWorth(battle, unit) {
+  const foes = battle.foesOf(unit);
+  return foes.reduce((sum, f) => sum + battle.expectedDamage(unit, unit.abilities[0], f), 0) / Math.max(1, foes.length);
+}
+
+// The worth of an ability's side effects: shields, moved turns, pushes and Fortress.
+export function extraValue(battle, unit, ability, targets) {
+  let value = 0;
+  if (ability.shield) {
+    const amount = battle.healPower(unit, ability);
+    // Worth more for someone who is hurt.
+    for (const t of targets) value += Math.max(0, amount - t.shield) * (1.05 - (0.6 * t.hp) / t.stats.HP);
+  }
+  for (const [id, counter] of battle.shiftsOf(ability, targets)) {
+    const u = battle.units[id];
+    value += (Math.abs(u.counter - counter) / battle.delayFor(u, 100)) * turnWorth(battle, u) * (u.side === unit.side ? 1 : 1.2);
+  }
+  if (ability.push) for (const t of targets) value += 12 * (t.stats.steady ?? 1);
+  // Nobody can fall: worth it when someone is close to it.
+  if (ability.guard) for (const t of targets) value += 260 * Math.max(0, 0.55 - t.hp / t.stats.HP) * 2;
+  return value;
+}
 
 function bestActionFrom(battle, unit, spot, abilities) {
   let best = null;
@@ -15,15 +40,17 @@ function bestActionFrom(battle, unit, spot, abilities) {
       if (!point) continue;
       const targets = battle.targets(caster, ability, aimAt(ability, caster, point), viewOn);
       let value = 0;
+      if (ability.shield || ability.shift || ability.push || ability.guard) value += extraValue(battle, unit, ability, targets);
       for (const t of targets) {
+        if (!isHeal(ability) && !isStrike(ability)) break;
         if (ability.target === 'ally') {
           const lost = t.stats.HP - t.hp;
           const heal = battle.healPower(unit, ability);
           // It wastes no MP on scratches. Healed HP counts for more, the more of its HP the ally has lost.
-          if (lost >= heal) value += (heal * lost) / t.stats.HP;
+          if (lost >= heal || (ability.shape === 'party' && lost > 0)) value += (Math.min(heal, lost) * lost) / t.stats.HP;
           continue;
         }
-        const damage = battle.expectedDamage(unit, ability, t);
+        const damage = battle.expectedDamage(unit, ability, t) * (ability.hits ?? 1);
         value += Math.min(damage, t.hp) + (damage >= t.hp ? KO_BONUS : 0);
       }
       if (!value) continue;

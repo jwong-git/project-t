@@ -1,0 +1,101 @@
+// Gems: small stones in a character's slots. Their elements unlock abilities and their stats make the character stronger.
+// A party holds { heroes: [{ key, slots, ... }], bag, nextGem }. All numbers are in data/gems.json.
+
+const roundFor = (stat, v) => (stat === 'MOV' ? Math.round(v * 10) / 10 : Math.round(v));
+
+// One random stat for a gem of this level: { stat, v, percent }.
+function rollStat({ gems }, stat, level, rng) {
+  const [low, high] = gems.percentByLevel[level - 1];
+  const v = rng.range(low, high);
+  if (stat === 'MOV') return { stat, v: Math.max(0.1, roundFor(stat, Math.round(v) * gems.movePerPercent)), percent: false };
+  if (stat === 'SPD') return { stat, v: Math.max(1, Math.round(v * gems.speedShare)), percent: true };
+  if (rng.next() < 0.5) return { stat, v: Math.round(v), percent: true };
+  return { stat, v: Math.max(1, Math.round(v * gems.flatPerPercent[stat])), percent: false };
+}
+
+// A gem's stats are random. A Greater gem gives more of its stat, but another one goes down.
+export function makeGem(data, el, level, rng) {
+  const { gems } = data;
+  const main = rollStat(data, rng.pick(gems.stats), level, rng);
+  const greater = rng.next() < gems.greaterChance;
+  const limit = el === 'L';
+  main.v = roundFor(main.stat, main.v * (greater ? (limit ? gems.greaterLimitTimes : gems.greaterTimes) : limit ? gems.limitTimes : 1));
+  if (!greater) return { el, level, greater, stats: [main] };
+  const loss = rollStat(data, rng.pick(gems.stats.filter((s) => s !== main.stat)), level, rng);
+  return { el, level, greater, stats: [main, { ...loss, v: -loss.v }] };
+}
+
+function addToBag(party, gem) {
+  party.nextGem = (party.nextGem ?? 0) + 1;
+  const kept = { id: party.nextGem, ...gem };
+  party.bag = [...(party.bag ?? []), kept];
+  return kept;
+}
+
+// The gems found before battle `index`.
+export function giveGems(data, party, index, rng) {
+  return data.gems.rewards[index].map((level) => addToBag(party, makeGem(data, rng.pick(Object.keys(data.gems.elements)), level, rng)));
+}
+
+export const canCombine = (data, a, b) => Boolean(a && b && a.id !== b.id && a.el === b.el && a.level === b.level && a.level < data.gems.maxLevel);
+
+// Two matching gems from the bag become one of the next level, with new random stats.
+export function combine(data, party, idA, idB, rng) {
+  const [a, b] = [idA, idB].map((id) => party.bag.find((g) => g.id === id));
+  if (!canCombine(data, a, b)) return null;
+  party.bag = party.bag.filter((g) => g !== a && g !== b);
+  return addToBag(party, makeGem(data, a.el, a.level + 1, rng));
+}
+
+// Puts a gem from the bag into a slot. What was there goes back to the bag. No gem: only empties the slot.
+export function placeGem(party, key, slot, gemId = null) {
+  const hero = party.heroes.find((h) => h.key === key);
+  const gem = party.bag.find((g) => g.id === gemId) ?? null;
+  const old = hero.slots[slot];
+  hero.slots = hero.slots.map((g, i) => (i === slot ? gem : g));
+  party.bag = [...party.bag.filter((g) => g !== gem), ...(old ? [old] : [])];
+}
+
+// Element points of a character: one of its own, plus the level of each gem.
+export function pointsOf(data, key, slots = []) {
+  const points = Object.fromEntries(Object.keys(data.gems.elements).map((el) => [el, 0]));
+  points[data.units[key].core]++;
+  for (const gem of slots) if (gem) points[gem.el] += gem.level;
+  return points;
+}
+
+// How many points are still missing for an ability. 0: unlocked.
+export const missing = (points, needs) => Object.entries(needs).reduce((sum, [el, n]) => sum + Math.max(0, n - points[el]), 0);
+
+// The ids of the abilities that these gems unlock.
+export function unlockedBy(data, key, slots, all = false) {
+  const unit = data.units[key];
+  if (!unit.gemAbilities) return [];
+  const points = pointsOf(data, key, slots);
+  return unit.gemAbilities.filter((id) => all || missing(points, data.abilities[id].needs) === 0);
+}
+
+// The unit's stats with the gems in its slots. Without gems it is the unit itself.
+export function statsWith(data, key, slots = []) {
+  const unit = data.units[key];
+  const lines = slots.flatMap((gem) => gem?.stats ?? []);
+  if (!lines.length) return unit;
+  const stats = { ...unit };
+  for (const stat of data.gems.stats) {
+    const sum = (percent) => lines.filter((l) => l.stat === stat && l.percent === percent).reduce((s, l) => s + l.v, 0);
+    stats[stat] = Math.max(stat === 'MOV' ? 0.5 : 1, roundFor(stat, unit[stat] * (1 + sum(true) / 100) + sum(false)));
+  }
+  return stats;
+}
+
+// Keeps the same share of a changed maximum. It never heals, kills or goes past the maximum.
+const share = (now, before, after, least) => (now <= 0 ? 0 : now >= before ? after : Math.min(after, Math.max(least, Math.floor((now / before) * after))));
+
+// A character's HP and MP with the gems it has now. `maxHp` and `maxMp` are what they were counted against.
+export function fitHero(data, hero) {
+  const stats = statsWith(data, hero.key, hero.slots);
+  const base = data.units[hero.key];
+  const [maxHp, maxMp] = [hero.maxHp ?? base.HP, hero.maxMp ?? base.MP];
+  if (stats.HP === maxHp && stats.MP === maxMp) return { ...hero, maxHp, maxMp };
+  return { ...hero, hp: share(hero.hp, maxHp, stats.HP, 1), mp: share(hero.mp, maxMp, stats.MP, 0), maxHp: stats.HP, maxMp: stats.MP };
+}
