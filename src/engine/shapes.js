@@ -1,5 +1,6 @@
 // The four attack shapes. A unit is hit when some of its body is inside the shape and visible from the attacker.
-// That is the area the screen colours. The fifth shape, 'party', needs no aim: it reaches everyone of the own side.
+// That is the area the screen colours. Three more need no such area: 'party' reaches everyone of the own side,
+// 'self' only the caster, and 'spot' is a place on the ground that hits nobody.
 import { dist, throughCircle } from './geometry.js';
 
 const EPS = 1e-6;
@@ -11,11 +12,11 @@ export function aimAt(ability, caster, point) {
   let dx = point.x - caster.x;
   let dy = point.y - caster.y;
   const d = Math.hypot(dx, dy);
-  if (ability.shape === 'circle') {
+  if (ability.shape === 'circle' || ability.shape === 'spot') {
     const k = d > ability.range ? ability.range / d : 1;
     return { x: caster.x + dx * k, y: caster.y + dy * k };
   }
-  if (ability.shape === 'party') return { x: caster.x, y: caster.y };
+  if (ability.shape === 'party' || ability.shape === 'self') return { x: caster.x, y: caster.y };
   if (ability.shape === 'single') return { x: point.x, y: point.y };
   if (d < 1e-9) [dx, dy] = [1, 0];
   return { x: caster.x + dx, y: caster.y + dy, angle: Math.atan2(dy, dx) };
@@ -57,6 +58,8 @@ function stretch(ability, caster, aim, angle) {
 // Whether the shape reaches the unit's body. With a `view` of the unit, only what the caster sees of it counts.
 export function touches(ability, caster, aim, unit, view = { clear: true }) {
   if (ability.shape === 'party') return true;
+  if (ability.shape === 'self') return unit.id === caster.id;
+  if (ability.shape === 'spot') return false;
   let closest = unit;
   if (ability.shape === 'single') {
     if (dist(caster, unit) > ability.range + caster.r + unit.r) return false;

@@ -166,3 +166,57 @@ export function trimPath(points, length) {
   }
   return { points: out, length: total };
 }
+
+// ---- Is the ground still in one piece? For obstacles that appear or move during a battle ----
+
+// Numbers every connected piece of ground for units of this radius, without looking at units. 0: no room there.
+function pieces(world, radius) {
+  const { bounds } = world;
+  const cols = Math.round(bounds.w / CELL);
+  const rows = Math.round(bounds.h / CELL);
+  const at = (i) => ({ x: bounds.x + ((i % cols) + 0.5) * CELL, y: bounds.y + (Math.floor(i / cols) + 0.5) * CELL });
+  const label = new Int32Array(cols * rows).fill(-1);
+  // A little extra room makes every step between two neighbouring cells a legal walk.
+  for (let i = 0; i < label.length; i++) if (!pointFree(world, [], at(i).x, at(i).y, radius + 0.04)) label[i] = 0;
+  let count = 0;
+  for (let i = 0; i < label.length; i++) {
+    if (label[i] >= 0) continue;
+    label[i] = ++count;
+    const todo = [i];
+    while (todo.length) {
+      const k = todo.pop();
+      const [col, row] = [k % cols, Math.floor(k / cols)];
+      for (const [c, r] of [[col - 1, row], [col + 1, row], [col, row - 1], [col, row + 1]]) {
+        const n = r * cols + c;
+        if (c < 0 || r < 0 || c >= cols || r >= rows || label[n] >= 0) continue;
+        label[n] = count;
+        todo.push(n);
+      }
+    }
+  }
+  return { label, at };
+}
+
+// Whether everyone who could walk to each other in `before` still can in `after`, and nobody in `units` is walled in.
+export function staysOpen(before, after, units) {
+  for (const radius of new Set(units.map((u) => u.r))) {
+    const old = pieces(before, radius);
+    const now = pieces(after, radius);
+    const partner = new Map(); // each old piece must still be one piece
+    for (let i = 0; i < now.label.length; i++) {
+      if (!old.label[i] || !now.label[i]) continue;
+      if (!partner.has(old.label[i])) partner.set(old.label[i], now.label[i]);
+      else if (partner.get(old.label[i]) !== now.label[i]) return false;
+    }
+    for (const u of units) {
+      if (u.r !== radius) continue;
+      const exit = now.label.some((l, i) => {
+        if (!l) return false;
+        const p = now.at(i);
+        return Math.abs(p.x - u.x) < 0.8 && Math.abs(p.y - u.y) < 0.8 && partner.get(old.label[i]) === l && pathFree(after, [], u, p, radius);
+      });
+      if (!exit) return false;
+    }
+  }
+  return true;
+}

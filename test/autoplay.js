@@ -22,12 +22,14 @@ function planBeginnerTurn(battle, rng) {
       if (battle.blockedReason(unit, ability)) continue;
       const heal = isHeal(ability);
       const support = !heal && !isStrike(ability);
+      if (ability.shape === 'spot') continue; // a beginner forgets about the ground
       for (const target of battle.candidates(there, ability)) {
         if (heal && target.hp / target.stats.HP > 0.5) continue;
         if ((ability.guard || ability.shield) && target.hp / target.stats.HP > 0.6) continue;
         const point = battle.aimPoint(there, ability, target);
         if (!point) continue;
-        const value = (heal ? 160 : support ? extraValue(battle, unit, ability, battle.targets(there, ability, aimAt(ability, there, point))) : battle.expectedDamage(unit, ability, target) * (ability.hits ?? 1)) * (0.4 + 0.6 * rng.next());
+        if (!battle.canUse(there, ability, aimAt(ability, there, point))) continue;
+        const value = (heal ? 160 : support ? extraValue(battle, unit, ability, battle.targets(there, ability, aimAt(ability, there, point))) : battle.expectedDamage(there, ability, target) * (ability.hits ?? 1)) * (0.4 + 0.6 * rng.next());
         if (!best || value > best.value) best = { value, spot, ability, point };
       }
     }
@@ -36,12 +38,13 @@ function planBeginnerTurn(battle, rng) {
   return { path: best.spot && reach.pathTo(best.spot), abilityId: best.ability.id, point: best.point };
 }
 
-export function playBattle(index, party, seed, policy, { rulebook = data, watch } = {}) {
+export function playBattle(where, party, seed, policy, { rulebook = data, watch } = {}) {
   const rng = createRng(seed);
   const slip = createRng(seed + 977);
-  const battle = new Battle(rulebook, index, party, rng);
+  const battle = new Battle(rulebook, where, party, rng);
   while (!battle.result && battle.turns < TURN_LIMIT) {
     battle.nextTurn();
+    if (battle.result) break; // a time bomb
     const mine = battle.active.side === 'hero';
     const random = policy === 'random' || (mine && (policy === 'randomHeroes' || (policy > 0 && slip.next() < policy)));
     if (mine && policy === 'beginner') runPlan(battle, planBeginnerTurn(battle, slip));

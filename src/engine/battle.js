@@ -1,7 +1,8 @@
 // Battle rules. No drawing here: every action returns a list of events for the screen to play.
-import { createWorld, pathFree, pointFree, pointToSegment, dist, viewOf } from './geometry.js';
+import { createWorld, insidePolygon, pathFree, pointFree, pointToSegment, dist, setObstacles, viewOf } from './geometry.js';
 import { fitHero, statsWith, unlockedBy } from './gems.js';
-import { reachField } from './pathing.js';
+import { reachField, staysOpen } from './pathing.js';
+import { planShuffle, runShuffle } from './shuffle.js';
 import { aimAt, aimPoints, targetsOf, touches } from './shapes.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -14,9 +15,14 @@ export function baseDamage(power, attack, defence) {
   return ((power / 100) * attack * attack) / (attack + defence);
 }
 
-// What an ability does. A heal gives HP; a strike takes it. Others only shield, shift turns or guard.
-export const isHeal = (a) => a.target === 'ally' && Boolean(a.power) && !a.shield;
+const NO_RULE = {};
+
+// What an ability does. A heal gives HP; a strike takes it. Others only shield, shift turns, guard, move someone and so on.
+export const isHeal = (a) => a.target === 'ally' && Boolean(a.power) && !a.shield && !a.stance;
 export const isStrike = (a) => a.target !== 'ally' && Boolean(a.power);
+
+// Damage of an action that hits `n` at once: `crowd` more for each one after the first.
+export const crowdTimes = (ability, n) => 1 + (ability.crowd ?? 0) * (n - 1);
 
 export function createParty(data) {
   return {
@@ -39,12 +45,13 @@ export function restParty(party, data) {
 }
 
 export class Battle {
-  constructor(data, index, party, rng) {
+  // `where`: the number of a battle in battles.json, or an encounter from encounters.js.
+  constructor(data, where, party, rng) {
     this.data = data;
     this.rules = data.rules;
-    this.index = index;
+    this.def = typeof where === 'number' ? data.battles[where] : where;
+    this.index = typeof where === 'number' ? where : where.stage - 1;
     this.rng = rng;
-    this.def = data.battles[index];
     this.guard = null; // the unit whose Fortress protects its side: nobody there can fall
     this.carried = { bag: party.bag ?? [], nextGem: party.nextGem ?? 0, unlockAll: Boolean(party.unlockAll) };
     this.world = createWorld(this.def.arena);
@@ -52,6 +59,10 @@ export class Battle {
     this.time = 0;
     this.turns = 0;
     this.result = null;
+    this.bombs = []; // time bombs: { id, by, caster, ability, x, y, at }
+    this.rule = null; // the rule that the Rulebook wrote: { key, active }, announced one of its turns before it counts
+    this.shuffle = null; // the obstacles that will move, announced one turn before
+    this.shuffles = 0;
     this.bubbles = [];
     this.nextBubbleId = 1;
     const counts = {};
@@ -92,7 +103,7 @@ export class Battle {
   #createUnit(key, at, state, name, stats, more = []) {
     return {
       key, name, stats, side: stats.side, r: stats.radius, x: at[0], y: at[1],
-      hp: state.hp, mp: state.mp, ult: state.ult, buff: 0, shield: 0, shifted: false, moveLeft: 0, moved: false, counter: 0,
+      hp: state.hp, mp: state.mp, ult: state.ult, buff: 0, shield: 0, riposte: false, overload: false, taunt: null, shifted: false, moveLeft: 0, moved: false, counter: 0,
       abilities: [...stats.abilities, ...more].map((id) => ({ id, ...this.data.abilities[id] })),
     };
   }
@@ -112,6 +123,11 @@ export class Battle {
   // Whom an ability can be used on: foes, or units of the own side that it does something for, the caster included.
   // The fallen cannot be healed. The AI passes a copy of the caster that stands elsewhere; the copy counts, not the original.
   candidates(unit, ability) {
+    if (ability.shape === 'spot') return [];
+    if (ability.shape === 'self') return unit[ability.stance] ? [] : [unit];
+    if (ability.revive) return this.units.filter((u) => u.side === unit.side && u.hp <= 0);
+    if (ability.swap) return this.alive(unit.side).filter((u) => u.id !== unit.id && u.r === unit.r);
+    if (ability.taunt) return this.foesOf(unit).filter((u) => u.taunt !== unit.id);
     if (ability.target !== 'ally') return isStrike(ability) ? this.foesOf(unit) : this.foesOf(unit).filter((u) => this.canShift(u));
     return this.alive(unit.side)
       .map((u) => (u.id === unit.id ? unit : u))
@@ -130,8 +146,15 @@ export class Battle {
   // Where this ability would move each target's coming turn to: unit id -> ticks from now.
   shiftsOf(ability, targets) {
     const moved = new Map();
-    if (!ability.shift) return moved;
-    for (const u of targets) if (this.canShift(u)) moved.set(u.id, Math.max(0, u.counter + ability.shift * (u.stats.steady ?? 1)));
+    // Someone who is brought back joins the turn order as after an attack.
+    if (ability.revive) for (const u of targets) moved.set(u.id, this.delayFor(u, 100));
+    if (!ability.shift && !ability.skip) return moved;
+    for (const u of targets) {
+      if (!this.canShift(u)) continue;
+      // Skipping: a whole turn of its own, but only a part of it for a boss.
+      const by = ability.skip ? this.delayFor(u, 100) * (u.stats.steady ? ability.skipSteady : 1) : ability.shift * (u.stats.steady ?? 1);
+      moved.set(u.id, Math.max(0, u.counter + by));
+    }
     return moved;
   }
 
@@ -160,7 +183,7 @@ export class Battle {
   // The coming turns, if the active unit uses `actionPercent` now and everyone attacks after that.
   // `shifts`: turns that the action moves, see shiftsOf().
   forecast(actionPercent = 100, length = this.rules.queueLength, shifts = new Map()) {
-    const entries = this.alive().map((unit) => ({ unit, counter: shifts.get(unit.id) ?? unit.counter }));
+    const entries = this.units.filter((u) => u.hp > 0 || shifts.has(u.id)).map((unit) => ({ unit, counter: shifts.get(unit.id) ?? unit.counter }));
     const mine = entries.find((e) => e.unit === this.active);
     if (mine) mine.counter = this.delayFor(mine.unit, actionPercent);
     const out = [];
@@ -172,21 +195,40 @@ export class Battle {
     return out;
   }
 
+  // The sand timer: how many turns are left with MP for everyone and new bubbles. Below 0: it is empty.
+  // Infinity: this battle has none, or it is switched off in rules.json.
+  get sandLeft() {
+    return this.rules.sand?.on && this.def.sand ? this.def.sand - this.turns : Infinity;
+  }
+
   // Moves time on to the next unit and starts its turn.
+  // A time bomb can go off before that, and even end the battle: then no turn starts.
   nextTurn() {
     const events = [];
     if (this.result) return events;
-    const unit = this.#first(this.alive().map((u) => ({ unit: u, counter: u.counter }))).unit;
-    const ticks = unit.counter;
-    for (const u of this.alive()) u.counter -= ticks;
-    this.#passTime(ticks, events);
+    let unit;
+    for (;;) {
+      unit = this.#first(this.alive().map((u) => ({ unit: u, counter: u.counter }))).unit;
+      const bomb = this.bombs.reduce((a, b) => (a && a.at <= b.at ? a : b), null);
+      const early = bomb && bomb.at - this.time <= unit.counter;
+      const ticks = early ? Math.max(0, bomb.at - this.time) : unit.counter;
+      for (const u of this.alive()) u.counter -= ticks;
+      this.#passTime(ticks, events);
+      if (!early) break;
+      this.#explode(bomb, events);
+      if (this.result) return events;
+    }
     this.activeId = unit.id;
     if (this.guard === unit.id) this.guard = null;
     this.turns++;
     unit.moveLeft = unit.stats.MOV;
     unit.moved = false;
-    if (unit.side === 'hero') unit.mp = Math.min(unit.stats.MP, unit.mp + this.rules.mpPerTurn);
+    if (unit.side === 'hero' && this.sandLeft >= 0) unit.mp = Math.min(unit.stats.MP, unit.mp + this.rules.mpPerTurn);
+    unit.riposte = false;
     events.push({ type: 'turn', id: unit.id, mp: unit.mp });
+    if (this.sandLeft === this.rules.sand?.warn || this.sandLeft === -1) events.push({ type: 'sand', left: Math.max(0, this.sandLeft) });
+    if (unit.stats.writesRules) this.#writeRule(events);
+    if (unit.stats.shuffles) this.#shuffleBoard(unit, events);
     return events;
   }
 
@@ -196,6 +238,7 @@ export class Battle {
     this.lastAbility = abilityId; // for the statistics of the automatic runs
     unit.counter = this.delayFor(unit, actionPercent);
     unit.shifted = false;
+    unit.taunt = null;
     unit.moveLeft = 0;
   }
 
@@ -268,10 +311,14 @@ export class Battle {
   // Why an ability cannot be paid for right now, or null if it can.
   blockedReason(unit, ability) {
     if (unit.side !== 'hero') return null;
-    if (ability.mp && unit.mp < ability.mp) return `Needs ${ability.mp} MP`;
+    if (ability.mp && unit.mp < this.mpCost(ability)) return `Needs ${this.mpCost(ability)} MP`;
     if (ability.cp && this.cp < ability.cp) return `Needs ${ability.cp} CP`;
     if (ability.kind === 'ult' && unit.ult < this.rules.ult.max) return 'Not full';
-    if ((ability.target === 'ally' || !isStrike(ability)) && !this.candidates(unit, ability).length) {
+    if (ability.shape !== 'spot' && (ability.target === 'ally' || !isStrike(ability)) && !this.candidates(unit, ability).length) {
+      if (ability.revive) return 'Nobody is down';
+      if (ability.swap) return 'Nobody to swap with';
+      if (ability.stance) return 'Already prepared';
+      if (ability.taunt) return 'All are taunted';
       if (isHeal(ability)) return 'Nobody is hurt';
       return ability.shield ? 'All have a shield' : 'Turns already moved';
     }
@@ -330,14 +377,16 @@ export class Battle {
 
   // How much HP a healing ability gives back, or a shield takes: a share of the caster's stat, with no luck in it.
   healPower(unit, ability) {
-    return Math.round((ability.power / 100) * unit.stats[ability.stat] * this.#boost(unit, ability.stat));
+    return Math.round((ability.power / 100) * unit.stats[ability.stat] * this.#boost(unit, ability.stat) * (isHeal(ability) ? (this.ruleNow.healTimes ?? 1) : 1));
   }
 
   // The usual damage of one hit.
   expectedDamage(unit, ability, foe) {
     const boost = this.#boost(unit, ability.stat);
     const defence = ability.stat === 'MAG' ? foe.stats.RES : foe.stats.DEF;
-    return baseDamage(ability.power, unit.stats[ability.stat] * boost, defence);
+    const { farther = Infinity, farTimes = 1 } = this.ruleNow;
+    const charged = unit.overload && ability.kind === 'magic' ? this.data.abilities.overload.times : 1;
+    return baseDamage(ability.power, unit.stats[ability.stat] * boost, defence) * charged * (dist(unit, foe) > farther ? farTimes : 1);
   }
 
   // Uses an ability. Returns null, and changes nothing, if it is not allowed.
@@ -347,24 +396,39 @@ export class Battle {
     if (this.result || !ability || this.blockedReason(unit, ability)) return null;
     const aim = aimAt(ability, unit, point);
     const targets = this.targets(unit, ability, aim);
-    if (!targets.length) return null;
+    if (!this.canUse(unit, ability, aim, targets)) return null;
+    // Worked out before anyone falls, so that they are what the preview showed.
+    const percent = this.delayOf(ability);
+    const landing = ability.dash ? this.landing(unit, ability, aim) : null;
 
     const { rules } = this;
     const hero = unit.side === 'hero';
     if (hero) {
-      unit.mp -= ability.mp || 0;
+      unit.mp -= this.mpCost(ability);
       this.cp -= ability.cp || 0;
       if (ability.kind === 'ult') unit.ult = 0;
       if (ability.kind !== 'skill' && ability.target !== 'ally') this.cp = Math.min(rules.cp.max, this.cp + rules.cp.perOffensiveAction);
     }
     const events = [{ type: 'cast', id: unit.id, ability, aim, from: { x: unit.x, y: unit.y }, mp: unit.mp, cp: this.cp, ult: unit.ult, targets: targets.map((t) => t.id) }];
-    if (ability.target === 'ally') this.#support(unit, ability, targets, events);
+    if (ability.shape === 'spot') this.#useGround(unit, ability, aim, events);
+    else if (ability.fuse) this.#placeBomb(unit, ability, aim, events);
+    else if (ability.stance) {
+      unit[ability.stance] = true;
+      events.push({ type: 'stance', id: unit.id, stance: ability.stance });
+    } else if (ability.revive) this.#revive(unit, ability, targets, events);
+    else if (ability.swap) this.#swap(unit, targets[0], events);
+    else if (ability.target === 'ally') this.#support(unit, ability, targets, events);
     else {
-      if (isStrike(ability)) for (const target of targets) this.#strike(unit, ability, target, events);
+      if (isStrike(ability)) for (const target of targets) this.#strike(unit, ability, target, events, { crowd: targets.length });
       if (ability.push) this.#push(unit, ability, targets, events);
+      if (ability.taunt) for (const target of targets) this.#taunt(unit, target, events);
+      if (landing) this.#land(unit, landing, 'move', events);
     }
+    if (ability.kind === 'magic' && isStrike(ability)) unit.overload = false;
     this.#shift(ability, targets, events);
-    this.#endTurn(ability.delay, ability.id);
+    if (isStrike(ability) && !ability.fuse) this.#strikeBack(unit, targets, events);
+    this.#bursts(events);
+    this.#endTurn(percent, ability.id);
     this.#checkEnd(events);
     return events;
   }
@@ -389,12 +453,14 @@ export class Battle {
     }
   }
 
-  #strike(unit, ability, target, events) {
+  // `as`: who the damage is counted from, if not the unit itself: a time bomb remembers how strong its caster was.
+  // `crowd`: how many the same action hits. Some hit harder, the more there are.
+  #strike(unit, ability, target, events, { as = unit, drops = true, crowd = 1 } = {}) {
     const { rules } = this;
     const hero = unit.side === 'hero';
     for (let n = 0; n < (ability.hits ?? 1) && target.hp > 0; n++) {
       const roll = this.rng.range(rules.damage.randomMin, rules.damage.randomMax);
-      const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(unit, ability, target) * roll));
+      const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(as, ability, target) * crowdTimes(ability, crowd) * roll));
       const absorbed = Math.min(target.shield, damage);
       target.shield -= absorbed;
       const guarded = this.guard !== null && this.units[this.guard].side === target.side;
@@ -403,10 +469,10 @@ export class Battle {
       // Many hits by one action fill the gauge once.
       if (!hero) target.ult = Math.min(rules.ult.max, target.ult + (lost / target.stats.HP) * 100 * rules.ult.perHpPercentLost);
       else if (!n) unit.ult = Math.min(rules.ult.max, unit.ult + rules.ult.perHitDealt);
-      if (target.hp === 0) target.buff = 0;
+      if (target.hp === 0) Object.assign(target, { buff: 0, riposte: false, overload: false, taunt: null });
       events.push({ type: 'hit', id: target.id, by: unit.id, damage: guarded ? lost : damage - absorbed, absorbed, shield: target.shield, hp: target.hp, ult: target.ult, byUlt: unit.ult });
     }
-    if (this.rng.next() < rules.bubbles.dropChance) this.#addBubble(target, events);
+    if (drops && this.rng.next() < rules.bubbles.dropChance) this.#addBubble(target, events);
   }
 
   // Slides living targets away from the caster (push > 0) or towards it. Each stops at the first thing in its way.
@@ -432,6 +498,7 @@ export class Battle {
   }
 
   #shift(ability, targets, events) {
+    if (ability.revive) return;
     for (const [id, counter] of this.shiftsOf(ability, targets.filter((t) => t.hp > 0))) {
       const target = this.units[id];
       const by = counter - target.counter;
@@ -441,7 +508,210 @@ export class Battle {
   }
 
   waitPercent() {
-    return this.active.moved ? this.rules.delay.moveWait : this.rules.delay.wait;
+    return (this.active.moved ? this.rules.delay.moveWait : this.rules.delay.wait) + this.#walkDelay();
+  }
+
+  // ---- What the newer abilities do ----
+
+  // The delay of an action now, in percent. A rule can make a turn with a walk slower.
+  delayOf(ability, moved = this.active.moved) {
+    return ability.delay + this.#walkDelay(moved);
+  }
+
+  #walkDelay(moved = this.active.moved) {
+    return moved ? (this.ruleNow.walkDelay ?? 0) : 0;
+  }
+
+  mpCost(ability) {
+    return (ability.mp || 0) * (this.ruleNow.mpTimes ?? 1);
+  }
+
+  // The numbers of the rule that counts right now.
+  get ruleNow() {
+    return this.rule?.active ? this.data.tricks.rules[this.rule.key] : NO_RULE;
+  }
+
+  // Whom a taunted unit has to attack, or null.
+  mustHit(unit) {
+    const by = unit.taunt === null || unit.taunt === undefined ? null : this.units[unit.taunt];
+    return by?.hp > 0 ? by : null;
+  }
+
+  // Whether this aim is allowed: it reaches someone, or the ground there is fit for it.
+  canUse(unit, ability, aim, targets = this.targets(unit, ability, aim)) {
+    const must = this.mustHit(unit);
+    if (must && !targets.includes(must)) return false;
+    if (ability.shape === 'spot' || ability.fuse) return !this.groundProblem(unit, ability, aim);
+    return targets.length > 0;
+  }
+
+  // Why an ability cannot be used on this spot, or null if it can.
+  groundProblem(unit, ability, aim) {
+    if (ability.fuse) return insidePolygon(this.world.polygon, aim.x, aim.y) ? null : 'Outside the board';
+    if (ability.blink) return pointFree(this.world, this.blockersFor(unit), aim.x, aim.y, unit.r) ? null : 'No room there';
+    // A wall: clear of the board's edge, obstacles and units, and never across the only way.
+    const { r } = ability;
+    const others = this.#withoutOldWall();
+    const world = createWorld({ polygon: this.world.polygon, obstacles: others });
+    if (!pointFree(world, this.alive(), aim.x, aim.y, r + 0.05)) return 'No room there';
+    const after = createWorld({ polygon: this.world.polygon, obstacles: [...others, { type: 'circle', x: aim.x, y: aim.y, r }] });
+    return staysOpen(this.world, after, this.alive()) ? null : 'It would close the way';
+  }
+
+  // The obstacles, without the oldest raised wall if there are as many as allowed.
+  #withoutOldWall() {
+    const { obstacles } = this.world;
+    const raised = obstacles.filter((o) => o.raised);
+    return raised.length < this.data.abilities.raise_wall.most ? obstacles : obstacles.filter((o) => o !== raised[0]);
+  }
+
+  // Where a dash ends: the farthest free spot along the line, past units but not past obstacles.
+  landing(unit, ability, aim) {
+    const at = (d) => ({ x: unit.x + Math.cos(aim.angle) * d, y: unit.y + Math.sin(aim.angle) * d });
+    let end = { x: unit.x, y: unit.y };
+    for (let d = 0.05; d <= ability.length + 1e-9; d += 0.05) {
+      const p = at(d);
+      if (!pointFree(this.world, [], p.x, p.y, unit.r)) break;
+      if (pointFree(this.world, this.blockersFor(unit), p.x, p.y, unit.r)) end = p;
+    }
+    return end;
+  }
+
+  // Arrives at a spot and takes the bubbles there, or on the way with `type` 'move'.
+  #land(unit, to, type, events) {
+    const from = { x: unit.x, y: unit.y };
+    const length = dist(from, to);
+    if (length < 0.01) return;
+    Object.assign(unit, { x: to.x, y: to.y });
+    const points = [from, { x: to.x, y: to.y }];
+    const pickups = unit.side === 'hero' ? this.#pickUp(unit, type === 'move' ? points : [points[1], points[1]]) : [];
+    events.push({ type, id: unit.id, points, length, pickups });
+  }
+
+  #useGround(unit, ability, aim, events) {
+    if (ability.blink) return this.#land(unit, aim, 'blink', events);
+    const others = this.#withoutOldWall();
+    const wall = { type: 'circle', x: aim.x, y: aim.y, r: ability.r, raised: true };
+    const gone = this.world.obstacles.find((o) => !others.includes(o)) ?? null;
+    setObstacles(this.world, [...others, wall]);
+    events.push({ type: 'wall', id: unit.id, wall, gone });
+    this.#clearBubbles(events);
+  }
+
+  // Bubbles under a new obstacle are gone.
+  #clearBubbles(events) {
+    for (const b of this.bubbles.filter((b) => !pointFree(this.world, [], b.x, b.y, 0.2))) {
+      this.bubbles.splice(this.bubbles.indexOf(b), 1);
+      events.push({ type: 'bubbleGone', bubble: b.id });
+    }
+  }
+
+  #swap(unit, friend, events) {
+    const [a, b] = [unit, friend].map(({ x, y }) => ({ x, y }));
+    Object.assign(unit, b);
+    Object.assign(friend, a);
+    events.push({ type: 'swap', id: unit.id, with: friend.id, from: a, to: b });
+  }
+
+  #taunt(unit, target, events) {
+    if (target.hp <= 0) return;
+    target.taunt = unit.id;
+    events.push({ type: 'taunt', id: target.id, by: unit.id });
+  }
+
+  // Stands up where it fell, or on the nearest free spot.
+  #revive(unit, ability, targets, events) {
+    for (const target of targets) {
+      const spot = this.#freeSpot(target);
+      const counter = this.delayFor(target, 100);
+      Object.assign(target, spot, { hp: Math.round((target.stats.HP * ability.revive) / 100), counter, shifted: true, shield: 0 });
+      events.push({ type: 'revive', id: target.id, by: unit.id, hp: target.hp, ...spot });
+    }
+  }
+
+  #freeSpot(unit) {
+    for (let d = 0; d < 30; d += 0.2) {
+      const around = d ? 16 : 1;
+      for (let i = 0; i < around; i++) {
+        const [x, y] = [unit.x + Math.cos((i / around) * Math.PI * 2) * d, unit.y + Math.sin((i / around) * Math.PI * 2) * d];
+        if (pointFree(this.world, this.blockersFor(unit), x, y, unit.r)) return { x, y };
+      }
+    }
+    return { x: unit.x, y: unit.y };
+  }
+
+  #placeBomb(unit, ability, aim, events) {
+    this.nextBombId = (this.nextBombId ?? 0) + 1;
+    const bomb = { id: this.nextBombId, by: unit.id, caster: { ...unit, x: aim.x, y: aim.y }, ability, x: aim.x, y: aim.y, at: this.time + ability.fuse };
+    this.bombs.push(bomb);
+    events.push({ type: 'bomb', id: unit.id, bomb: { id: bomb.id, x: bomb.x, y: bomb.y, radius: ability.radius, at: bomb.at } });
+  }
+
+  // Obstacles do not stop a bomb: whoever its circle touches is hit.
+  #explode(bomb, events) {
+    this.bombs.splice(this.bombs.indexOf(bomb), 1);
+    const unit = this.units[bomb.by];
+    const targets = this.foesOf(unit).filter((foe) => touches(bomb.ability, bomb.caster, bomb, foe));
+    events.push({ type: 'explode', id: unit.id, bomb: bomb.id, ability: bomb.ability, aim: { x: bomb.x, y: bomb.y }, targets: targets.map((t) => t.id) });
+    for (const target of targets) this.#strike(unit, bomb.ability, target, events, { as: bomb.caster });
+    this.#bursts(events);
+    this.#checkEnd(events);
+  }
+
+  // Whoever waits with Riposte hits back once.
+  #strikeBack(unit, targets, events) {
+    for (const target of targets) {
+      if (!target.riposte || target.hp <= 0 || unit.hp <= 0 || target.side === unit.side) continue;
+      target.riposte = false;
+      events.push({ type: 'riposte', id: target.id, by: unit.id });
+      this.#strike(target, this.data.abilities.riposte, unit, events);
+    }
+  }
+
+  // The area that a unit hits when it falls: whom it would reach, on either side.
+  burstTargets(unit) {
+    const ability = this.data.abilities[unit.stats.burst];
+    const viewOn = this.sightOf(unit);
+    return this.alive().filter((u) => u.id !== unit.id && touches(ability, unit, unit, u, viewOn(u)));
+  }
+
+  #bursts(events) {
+    for (;;) {
+      const unit = this.units.find((u) => u.hp <= 0 && u.stats.burst && !u.burst);
+      if (!unit) return;
+      unit.burst = true;
+      const ability = this.data.abilities[unit.stats.burst];
+      const targets = this.burstTargets(unit);
+      events.push({ type: 'burst', id: unit.id, ability, aim: { x: unit.x, y: unit.y }, targets: targets.map((t) => t.id) });
+      for (const target of targets) this.#strike(unit, ability, target, events, { drops: false });
+    }
+  }
+
+  // ---- Boss tricks. Each is announced one turn of the boss before it counts ----
+
+  // Turn by turn: announce a rule, let it count, end it and announce another one.
+  #writeRule(events) {
+    if (this.rule && !this.rule.active) {
+      this.rule = { ...this.rule, active: true };
+      return void events.push({ type: 'rule', ...this.rule });
+    }
+    const others = Object.keys(this.data.tricks.rules).filter((key) => key !== this.rule?.key);
+    this.rule = { key: this.rng.pick(others), active: false };
+    events.push({ type: 'rule', ...this.rule });
+  }
+
+  #shuffleBoard(unit, events) {
+    const { at } = this.data.tricks.shuffle;
+    if (this.shuffle) {
+      const moves = runShuffle(this, this.shuffle);
+      this.shuffle = null;
+      events.push({ type: 'shuffle', moves });
+      this.#clearBubbles(events);
+    } else if (this.shuffles < at.length && unit.hp / unit.stats.HP <= at[this.shuffles]) {
+      this.shuffles++;
+      this.shuffle = planShuffle(this);
+      if (this.shuffle) events.push({ type: 'shuffleSoon', moves: this.shuffle });
+    }
   }
 
   wait() {
@@ -453,6 +723,12 @@ export class Battle {
   #checkEnd(events) {
     if (!this.alive('enemy').length) this.result = 'win';
     else if (!this.alive('hero').length) this.result = 'lose';
+    // A rule ends with the one who wrote it.
+    if (this.rule && !this.alive().some((u) => u.stats.writesRules)) {
+      this.rule = null;
+      events.push({ type: 'rule', key: null });
+    }
+    if (this.shuffle && !this.alive().some((u) => u.stats.shuffles)) this.shuffle = null;
     if (this.result) events.push({ type: 'end', result: this.result });
   }
 
@@ -472,7 +748,7 @@ export class Battle {
 
   #addBubble(near, events) {
     const { bubbles, roundTicks } = this.rules;
-    if (this.bubbles.length >= bubbles.max) return;
+    if (this.bubbles.length >= bubbles.max || this.sandLeft < 0) return;
     const { bounds } = this.world;
     for (let tries = 0; tries < 40; tries++) {
       let x;
