@@ -31,17 +31,19 @@
       <li><b>Move</b> Pick Move, then click the ground. You can still act after it.</li>
       <li><b>Act</b> Pick a card, then click a target. An attack ends the turn.</li>
       <li><b>Plan</b> The queue shows who acts next. Slow actions push you back.</li>
+      <li><b>Gems</b> Place them before each battle. They unlock abilities and raise stats.</li>
       <li><b>Collect</b> Walk over bubbles for HP, MP or a damage boost. Shouta can also heal.</li>
     </ul>
     <p class="ver" id="version"></p>
   </section>
-  <section class="panel" data-panel="between" hidden><h1>Battle won</h1><p class="details"></p><button type="button" id="next">Next battle</button></section>
+  <section class="panel" data-panel="gems" id="gems" aria-labelledby="gemtitle" hidden></section>
+  <section class="panel" data-panel="between" hidden><h1>Battle won</h1><p class="details"></p><button type="button" id="next">Place gems</button></section>
   <section class="panel" data-panel="victory" hidden><h1>Victory</h1><p class="details"></p><button type="button" id="again">Play again</button></section>
   <section class="panel" data-panel="defeat" hidden><h1>Defeat</h1><p class="details"></p><button type="button" id="retry">Retry battle</button></section>
   <section class="panel" data-panel="help" hidden><h1>Controls</h1>
     <div class="set"><span id="zoomname"><b>Camera zoom</b>Off keeps the whole field in view.</span><button type="button" id="zoom" role="switch" aria-checked="true" aria-labelledby="zoomname">On</button></div>
     <div id="signs"></div>
-    <dl><dt>M</dt><dd>Move, then click the ground to walk</dd><dt>1 to 4</dt><dd>Attack, Magic, Skill, Ultimate</dd><dt>5</dt><dd>Wait and end the turn</dd><dt>6</dt><dd>Whole field, and back</dd><dt>Click or Enter</dt><dd>Use the chosen action</dd><dt>Tab</dt><dd>Next target</dd><dt>Q</dt><dd>Switch lock-on and free aim</dd><dt>Esc or right-click</dt><dd>Cancel the action</dd></dl>
+    <dl><dt>M</dt><dd>Move, then click the ground to walk</dd><dt>1 to 4</dt><dd>Attack, Magic, Skill, Ultimate</dd><dt>1 to 8</dt><dd>In an open hand: that card. Left and right turn the page</dd><dt>5</dt><dd>Wait and end the turn</dd><dt>6</dt><dd>Whole field, and back</dd><dt>Click or Enter</dt><dd>Use the chosen action</dd><dt>Tab</dt><dd>Next target</dd><dt>Q</dt><dd>Switch lock-on and free aim</dd><dt>Esc or right-click</dt><dd>Cancel the action</dd></dl>
     <button type="button" id="closehelp">Back to battle</button></section>
   <section class="panel" data-panel="error" hidden><h1>The game hit an error</h1><p>Please copy this text and send it with your feedback.</p><pre class="details"></pre><button type="button" id="recover">Restart this battle</button></section>
 </div>

@@ -1,12 +1,14 @@
 // Game flow and input: start screen, three battles, victory or defeat.
 import { data } from '../data/index.js';
 import { planTurn } from '../engine/ai.js';
-import { Battle, createParty, restParty } from '../engine/battle.js';
+import { Battle, createParty, isHeal, isStrike, restParty } from '../engine/battle.js';
 import { sightOutline } from '../engine/geometry.js';
 import { CELL } from '../engine/pathing.js';
+import { giveGems } from '../engine/gems.js';
 import { createRng } from '../engine/rng.js';
 import { aimAt } from '../engine/shapes.js';
-import { Hud } from './hud.js';
+import { GemScreen } from './gemscreen.js';
+import { Hud, KIND } from './hud.js';
 import { View } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +24,7 @@ let walking = false; // Move was chosen: only then a press on the ground walks t
 let closeUp = true; // whether the character in turn is shown in close-up, with the cards, or the whole field
 let touchPoint = null; // on touch screens, the first tap previews and the second confirms
 
-const hud = new Hud({ choose, move: startMove, wait: doWait, field: wholeField, toggleLock, confirm: confirmAim, cancel, help: toggleHelp, turnHint });
+const hud = new Hud({ choose, deck: openDeck, move: startMove, wait: doWait, field: wholeField, toggleLock, confirm: confirmAim, cancel, help: toggleHelp, turnHint });
 
 // Fits everything to the window: first the panels, then the battlefield around them.
 function layout() {
@@ -55,6 +57,7 @@ function showMenu() {
 }
 
 function hideMenu() {
+  hud.deck = null;
   hud.menu(false);
   view.dimGoal = 0;
   view.covers = [];
@@ -80,7 +83,7 @@ addEventListener('unhandledrejection', (e) => showError(e.reason));
 // ---- Flow ----
 
 function setUpBattle(index, party) {
-  partyAtStart = party;
+  partyAtStart = structuredClone(party);
   const seed = Math.floor(Math.random() * 2 ** 32);
   battle = new Battle(data, index, structuredClone(party), createRng(seed));
   view.setBattle(battle);
@@ -152,9 +155,11 @@ function finish() {
 
 // ---- A hero's turn ----
 
-// The start of a turn, and back again after each step: the cards, the whole field, or the ground in reach.
-function enterMove({ walk = false, field = false } = {}) {
+// The start of a turn, and back again after each step: the cards, the second hand of one kind, the whole field, or the ground in reach.
+function enterMove({ walk = false, field = false, deck = null } = {}) {
   mode = 'move';
+  hud.deck = deck;
+  if (view.place.deck !== deck) view.layout(hud.layout(), false);
   walking = walk;
   closeUp = !walk && !field;
   aiming = touchPoint = null;
@@ -173,7 +178,12 @@ function turnHint() {
   const byTouch = touch || hud.phone;
   if (walking) hud.fieldBar(`${byTouch ? 'Tap' : 'Click'} the ground to walk, ${battle.active.moveLeft.toFixed(1)} m left.`, true);
   else if (!closeUp) hud.fieldBar(`${byTouch ? 'Tap' : 'Point at'} an enemy to see its stats.`, false);
-  else hud.hint('Choose an action.');
+  else hud.hint(hud.deck ? `Choose ${{ attack: 'an attack', magic: 'a Magic card', skill: 'a skill', ult: 'an Ultimate' }[hud.deck]}.` : 'Choose an action.');
+}
+
+// Opens the second hand, with all abilities of one kind.
+function openDeck(kind) {
+  if (mode === 'move' || mode === 'aim') enterMove({ deck: kind });
 }
 
 // Shows the ground in reach. A walk uses up metres and not the turn, so Move can be chosen again and an action can follow.
@@ -232,13 +242,15 @@ function choose(id) {
   if (!ability) return;
   if (battle.blockedReason(battle.active, ability)) return mode === 'move' ? hud.tell(id) : undefined;
   if (mode === 'move') hud.cutIn(ability);
+  const from = mode === 'aim' ? aiming.from : hud.deck;
   mode = 'aim';
   hideMenu();
   view.path = touchPoint = null;
   const foes = battle.lockable(battle.active, ability);
-  aiming = { ability, foes, lock: foes.length > 0, index: 0 };
+  // Some abilities need no aim: they always reach the same units.
+  const fixed = ability.shape === 'party' || ability.range === 0;
+  aiming = { ability, foes, fixed, from, lock: foes.length > 0 && !fixed, index: 0 };
   looking = false;
-  hud.queue(ability.delay);
   updateAim();
   view.look(null);
 }
@@ -258,16 +270,24 @@ function aimPicture(unit, ability, aim) {
 // While healing, the pointer looks for allies instead of enemies.
 const healing = () => mode === 'aim' && aiming.ability.target === 'ally';
 
+// What an ability does to its targets, and whom it looks for.
+function wordsFor(ability) {
+  if (isHeal(ability)) return { does: ability.shift ? 'Heals and speeds up' : 'Heals', one: 'hurt ally', many: 'hurt allies' };
+  if (ability.target === 'ally') return { does: ability.shield ? 'Shields' : ability.guard ? 'Protects' : 'Speeds up', one: 'ally', many: 'allies' };
+  return { does: isStrike(ability) ? 'Hits' : 'Slows', one: 'enemy', many: 'enemies' };
+}
+
 function aimText(targets) {
   const { ability, foes, blocked, lock } = aiming;
-  const heal = ability.target === 'ally';
+  const { does, one, many } = wordsFor(ability);
+  const no = ability.target === 'ally' ? `No ${one} there.` : `No ${one} inside.`;
   if (targets.length) {
     const use = touch || hud.phone ? 'Tap again to use.' : 'Click to use.';
-    return `${heal ? 'Heals' : 'Hits'} ${targets.map((t) => t.name).join(', ')}. ${use}${lock && foes.length > 1 && !hud.phone ? ' Tab: next target.' : ''}`;
+    return `${does} ${targets.map((t) => t.name).join(', ')}. ${use}${lock && foes.length > 1 && !hud.phone ? ' Tab: next target.' : ''}`;
   }
-  if (foes.length) return heal ? 'No hurt ally there. Aim at one.' : 'No enemy inside. Aim at one.';
-  if (blocked.length) return `All ${heal ? 'hurt allies' : 'enemies'} in range are behind cover. Go back to move, or Wait.`;
-  return `No ${heal ? 'hurt ally' : 'enemy'} in range. Go back and move closer, or Wait.`;
+  if (foes.length) return `${no} Aim at one.`;
+  if (blocked.length) return `All ${many} in range are behind cover. Go back to move, or Wait.`;
+  return `No ${one} in range. Go back and move closer, or Wait.`;
 }
 
 function updateAim() {
@@ -282,21 +302,26 @@ function updateAim() {
   aiming.blocked = battle.inCover(unit, ability);
   const picture = aimPicture(unit, ability, aim);
   view.aim = { ...picture, blocked: [...new Set([...aiming.blocked, ...picture.shielded])] };
-  aiming.shownAs = { lock, canLock: foes.length > 0, canConfirm: targets.length > 0 };
+  const shifts = battle.shiftsOf(ability, targets);
+  const moves = JSON.stringify([...shifts]);
+  if (aiming.moves !== moves) hud.queue(ability.delay, shifts);
+  aiming.moves = moves;
+  aiming.shownAs = { lock, canLock: foes.length > 0 && !aiming.fixed, canConfirm: targets.length > 0 };
   hud.aim(ability, aimText(targets), aiming.shownAs);
   showFoe();
 }
 
 function confirmAim() {
   if (mode !== 'aim' || !aiming.targets.length) return;
+  const shifts = battle.shiftsOf(aiming.ability, aiming.targets);
+  hud.queue(aiming.ability.delay, shifts);
   const events = battle.act(aiming.ability.id, aiming.point);
   if (!events) return;
-  hud.queue(aiming.ability.delay);
   endTurnWith(events);
 }
 
 function toggleLock() {
-  if (mode !== 'aim' || !aiming.foes.length) return;
+  if (mode !== 'aim' || !aiming.foes.length || aiming.fixed) return;
   aiming.lock = !aiming.lock;
   touchPoint = null;
   looking = false;
@@ -304,7 +329,7 @@ function toggleLock() {
 }
 
 function nextTarget(step) {
-  if (!aiming.foes.length) return;
+  if (!aiming.foes.length || aiming.fixed) return;
   aiming.index = aiming.lock ? (aiming.index + step + aiming.foes.length) % aiming.foes.length : 0;
   aiming.lock = true;
   touchPoint = null;
@@ -312,9 +337,10 @@ function nextTarget(step) {
   updateAim();
 }
 
-// One step back: from aiming, from Move or from the whole field, to the cards.
+// One step back: from aiming to the hand the card came from, and from there, from Move or from the whole field, to the cards.
 function cancel() {
-  if (mode === 'aim' || (mode === 'move' && !closeUp)) enterMove();
+  if (mode === 'aim') enterMove({ deck: aiming.from });
+  else if (mode === 'move' && (!closeUp || hud.deck)) enterMove();
 }
 
 function toggleHelp() {
@@ -357,7 +383,7 @@ let looking = true; // whether the panel follows the mouse; after Tab or a new a
 
 // Whether using the action now would go for this enemy. Pressing any other enemy must never attack.
 const isTarget = (foe) => (aiming.lock ? aiming.foes[aiming.index] === foe : aiming.targets.includes(foe));
-const whyNot = (foe) => (mode !== 'aim' || aiming.foes.includes(foe) ? '' : healing() && foe.hp >= foe.stats.HP ? 'Full HP' : aiming.blocked.includes(foe) ? 'Blocked' : 'Out of range');
+const whyNot = (foe) => (mode !== 'aim' || aiming.foes.includes(foe) ? '' : isHeal(aiming.ability) && foe.hp >= foe.stats.HP ? 'Full HP' : aiming.ability.shift && !isStrike(aiming.ability) && !battle.canShift(foe) ? (foe === battle.active ? 'Acting now' : 'Turn already moved') : aiming.ability.shield && foe.shield ? 'Has a shield' : aiming.blocked.includes(foe) ? 'Blocked' : 'Out of range');
 
 function refuse(foe) {
   hud.aim(aiming.ability, `${whyNot(foe) || 'Not in this aim'}: ${foe.name}. Pick another target, or go back.`, aiming.shownAs);
@@ -486,6 +512,14 @@ field.addEventListener('contextmenu', (e) => {
   cancel();
 });
 
+// The keys 1 to 4: the only ability of that kind, or the second hand.
+function pickKind(kind) {
+  const list = battle.active.abilities.filter((a) => a.kind === kind);
+  if (list.length === 1) choose(list[0].id);
+  else if (list.includes(aiming?.ability)) confirmAim();
+  else openDeck(kind);
+}
+
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const key = e.key.toLowerCase();
@@ -497,7 +531,15 @@ addEventListener('keydown', (e) => {
   if (key === 'h') return toggleHelp();
   if (mode !== 'move' && mode !== 'aim') return;
   const onButton = e.target instanceof HTMLButtonElement;
-  if (key >= '1' && key <= '4') choose(battle.active.abilities[Number(key) - 1].id);
+  if (mode === 'move' && hud.deck) {
+    const card = /^[1-9]$/.test(key) && hud.deckPage().list[Number(key) - 1];
+    if (card) choose(card.id);
+    else if (key === 'arrowright' || key === 'pagedown') hud.turnPage(1);
+    else if (key === 'arrowleft' || key === 'pageup') hud.turnPage(-1);
+    else if (key === 'escape') cancel();
+    else if (key === 'm') startMove();
+    else return;
+  } else if (key >= '1' && key <= '4') pickKind(Object.keys(KIND)[Number(key) - 1]);
   else if (key === '5') doWait();
   else if (key === '6') wholeField();
   else if (key === 'm') walking ? cancel() : startMove();
@@ -512,10 +554,22 @@ addEventListener('keydown', (e) => {
 
 // ---- Panels ----
 
-$('start').addEventListener('click', () => startBattle(0, createParty(data)));
-$('next').addEventListener('click', () => startBattle(battle.index + 1, restParty(battle.exportParty(), data)));
-$('retry').addEventListener('click', () => startBattle(battle.index, partyAtStart));
-$('again').addEventListener('click', () => startBattle(0, createParty(data)));
+// Before each battle the player places gems. The party changes in place there.
+const gemScreen = new GemScreen($('gems'), data, { fight: (index, party) => startBattle(index, party) });
+function prepare(index, party, { fresh = true } = {}) {
+  mode = 'panel';
+  const rng = createRng(Math.floor(Math.random() * 2 ** 32));
+  const found = fresh ? giveGems(data, party, index, rng) : [];
+  gemScreen.open(index, party, found, rng);
+  hud.panel('gems');
+  gemScreen.focus();
+}
+const newRun = () => prepare(0, createParty(data));
+
+$('start').addEventListener('click', newRun);
+$('next').addEventListener('click', () => prepare(battle.index + 1, restParty(battle.exportParty(), data)));
+$('retry').addEventListener('click', () => prepare(battle.index, structuredClone(partyAtStart), { fresh: false }));
+$('again').addEventListener('click', newRun);
 $('closehelp').addEventListener('click', toggleHelp);
 $('zoom').addEventListener('click', () => {
   hud.setZoom(!hud.zoom);
@@ -535,6 +589,13 @@ if (__CHANNEL__ !== 'release') {
     data,
     hud,
     startBattle,
+    get party() { return gemScreen.party; },
+    // Replaces the bag on the gem screen: [element, level] for each gem, all with ATK +5.
+    setBag(list) {
+      gemScreen.party.bag = list.map(([el, level], i) => ({ id: 1000 + i, el, level, greater: false, stats: [{ stat: 'ATK', v: 5, percent: false }] }));
+      gemScreen.party.nextGem = 2000;
+      gemScreen.open(gemScreen.index, gemScreen.party, [], gemScreen.rng);
+    },
     createParty: () => createParty(data),
     planTurn: () => planTurn(battle),
     get battle() { return battle; },

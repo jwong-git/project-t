@@ -9,7 +9,8 @@ const read = (path) => readFile(new URL(path, root), 'utf8');
 export async function buildGame(channel) {
   if (!['dev', 'beta', 'release'].includes(channel)) throw new Error(`Unknown channel: ${channel}`);
   const { version } = JSON.parse(await read('package.json'));
-  const label = channel === 'release' ? `v${version}` : `v${version} ${channel === 'dev' ? 'DEV' : 'Beta'}`;
+  // A version like 0.3.0-beta.1 already says that it is a Beta.
+  const label = `v${version}${channel === 'dev' ? ' DEV' : channel === 'beta' && !version.includes('beta') ? ' Beta' : ''}`;
   const result = await build({
     entryPoints: [new URL('src/ui/main.js', root).pathname],
     bundle: true,

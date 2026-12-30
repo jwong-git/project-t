@@ -1,5 +1,7 @@
 // Everything on top of the battlefield: the cards, the turn order, the party, hints and panels. It also works out where
 // the battlefield may use the screen. Texts and numbers come from our own data files.
+import { isHeal } from '../engine/battle.js';
+import { artHtml } from './art.js';
 import { faceOf } from './figures.js';
 import { swordHtml } from './sword.js';
 import { EFFECTS, STATS, effectIcon, signHtml, statIcon } from './icons.js';
@@ -8,14 +10,23 @@ const $ = (id) => document.getElementById(id);
 export const KIND = { attack: 'Attack', magic: 'Magic', skill: 'Skill', ult: 'Ultimate' };
 
 // How far an ability reaches: to its target or the middle of its circle. Lines and fans start at the character, so it is their length.
-const reachOf = (a) => a.range ?? a.length ?? a.radius;
-const heals = (a) => a.target === 'ally';
-const shapeText = (a) => ({ single: heals(a) ? 'One ally or yourself' : 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: `Circle, ${a.radius} m radius` })[a.shape];
+const reachOf = (a) => a.range || a.length || a.radius;
+const onAllies = (a) => a.target === 'ally';
+const heals = isHeal;
+const shapeText = (a) => ({ party: 'Whole party', single: a.shift < 0 ? 'One other ally' : onAllies(a) ? 'One ally or yourself' : 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: a.range ? `Circle, ${a.radius} m radius` : `Around the character, ${a.radius} m` })[a.shape];
 const costOf = (a) => (a.mp ? [a.mp, 'MP'] : a.cp ? [a.cp, 'CP'] : null);
 const costText = (a) => costOf(a)?.join(' ') ?? (a.kind === 'ult' ? 'Full gauge' : '+1 CP');
 // The signs and the name on an ability's card. Healing shows the HP sign, and the HP it gives instead of its power.
-const signOf = (a) => (heals(a) ? 'HP' : a.kind);
+const signOf = (a) => (heals(a) ? 'HP' : a.shield ? 'DEF' : a.shift && !a.power ? (a.shift < 0 ? 'SPD' : 'wait') : a.kind);
 const titleOf = (a) => (heals(a) ? a.name : KIND[a.kind]);
+// The number on a card: the sign of what it is about, and how much. `amount`: the HP it heals or the shield it gives.
+function strengthOf(a, amount) {
+  if (heals(a)) return ['HP', amount, `heals ${amount} HP`];
+  if (a.shield) return ['DEF', amount, `shield of ${amount}`];
+  if (a.power) return [a.stat, a.hits ? `${a.hits}×${a.power}` : a.power, `power ${a.hits ? `${a.hits} times ` : ''}${a.power}`];
+  if (a.shift) return [a.shift < 0 ? 'SPD' : 'wait', `${a.shift > 0 ? '+' : '−'}${Math.abs(a.shift)}`, `${Math.abs(a.shift)} ${a.shift < 0 ? 'sooner' : 'later'}`];
+  return null;
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -66,7 +77,10 @@ export class Hud {
     this.rows = new Map();
     $('queue').replaceChildren();
     $('cards').replaceChildren(...battle.units.filter((u) => u.side === 'hero').map((u) => this.#card(u)));
-    this.shown = battle.units.map((u) => ({ hp: u.hp, mp: u.mp, ult: u.ult, buff: u.buff }));
+    this.shown = battle.units.map((u) => ({ hp: u.hp, mp: u.mp, ult: u.ult, buff: u.buff, shield: u.shield }));
+    this.shown.guard = battle.guard;
+    this.deck = null; // the kind whose abilities lie open as the second hand
+    this.page = {}; // the page of each second hand, by character and kind
     this.shown.cp = battle.cp;
     this.refresh();
   }
@@ -111,7 +125,12 @@ export class Hud {
     const near = { x: w / 2, y: stack ? t + above * 0.54 : t + (H - 62) / 2, scale: Math.max(24, Math.min(zoom, above / 2.1)) };
     const wide = Math.min(room, 4.2 * cw);
     const hand = phone ? { x: 7, w: w - 14 } : { x: Math.max(left, (w - wide) / 2), w: wide };
-    this.place = { w, h, cards, safe, near, cw, gap, stack, hand, bottom: b, turned: phone };
+    this.place = { w, h, cards, safe, near, cw, gap, stack, hand, bottom: b, turned: phone, deck: this.deck };
+    if (this.deck && this.zoom) {
+      // The second hand lies below the character, who moves up to make room.
+      const free = H - this.#handSize().tall - (phone ? 8 : 14);
+      this.place.near = { x: near.x, y: t + free * 0.56, scale: Math.max(24, Math.min(near.scale, free / 2.35)) };
+    }
     return this.place;
   }
 
@@ -155,6 +174,20 @@ export class Hud {
 
   #ultPercent(id) {
     return Math.min(100, Math.floor((100 * this.shown[id].ult) / this.battle.rules.ult.max));
+  }
+
+  // The good things on a character right now, with the number beside the icon.
+  #effects(id) {
+    const s = this.shown[id];
+    if (s.hp <= 0) return [];
+    const list = [];
+    if (s.buff > 0) list.push({ key: 'buff', value: s.buff, label: `${EFFECTS.buff.name}: ${turns(s.buff)} left`, text: `+${this.battle.rules.bubbles.types.buff.statPercent}% ATK and MAG` });
+    if (s.shield > 0) list.push({ key: 'shield', value: s.shield, label: `Shield: takes the next ${s.shield} damage`, text: 'Takes the next damage' });
+    if (this.shown.guard !== null) {
+      const { name } = this.battle.units[this.shown.guard];
+      list.push({ key: 'guard', value: '', label: `Fortress: cannot fall until ${name}'s next turn`, text: `Cannot fall until ${name}'s turn` });
+    }
+    return list;
   }
 
   #peek(id, hover = false) {
@@ -205,13 +238,16 @@ export class Hud {
     const list = el('ul');
     list.append(...rows, gauge);
     pop.replaceChildren(el('h2', '', u.name), list);
-    if (boost) {
+    const effects = this.#effects(id);
+    if (effects.length) {
       const title = el('p');
-      title.append(el('b', '', 'Buffs'), el('span', '', 'turns left'));
-      const item = el('div');
-      item.append(effectIcon('buff'), el('b', '', EFFECTS.buff.name), el('span', 'val', s.buff), el('span', 'full', `+${boost}% ATK and MAG`));
+      title.append(el('b', '', 'Buffs'), el('span', '', boost ? 'turns left' : ''));
       const all = el('div', 'all');
-      all.append(item);
+      for (const { key, value, text } of effects) {
+        const item = el('div');
+        item.append(effectIcon(key), el('b', '', EFFECTS[key].name), el('span', 'val', value), el('span', 'full', text));
+        all.append(item);
+      }
       pop.append(title, all);
     }
     const card = $('cards').querySelector(`[data-id="${id}"]`).getBoundingClientRect();
@@ -286,12 +322,18 @@ export class Hud {
     }
     if (e.type === 'hit') {
       s[e.id].hp = e.hp;
+      s[e.id].shield = e.shield;
       s[e.id].ult = e.ult;
       s[e.by].ult = e.byUlt;
     }
     if (e.type === 'heal') s[e.id].hp = e.hp;
     if (e.type === 'pickup') Object.assign(s[e.id], { hp: e.hp, mp: e.mp, buff: e.buff });
-    if (e.type === 'turn') this.battle.units.forEach((u) => (s[u.id].buff = u.buff));
+    if (e.type === 'shield') s[e.id].shield = e.shield;
+    if (e.type === 'guard') s.guard = e.id;
+    if (e.type === 'turn') {
+      this.battle.units.forEach((u) => (s[u.id].buff = u.buff));
+      s.guard = this.battle.guard;
+    }
     this.refresh();
   }
 
@@ -308,10 +350,11 @@ export class Hud {
       // Buffs sit in a row below the bar, each with its turns left.
       const pins = card.querySelector('.pins');
       pins.replaceChildren();
-      pins.title = s.hp > 0 && s.buff > 0 ? `${EFFECTS.buff.name}: ${turns(s.buff)} left` : '';
-      if (pins.title) {
-        const pin = el('span', 'pin');
-        pin.append(effectIcon('buff'), el('b', '', s.buff));
+      const effects = this.#effects(u.id);
+      pins.title = effects.map((e) => e.label).join('. ');
+      for (const { key, value } of effects) {
+        const pin = el('span', `pin ${key}`);
+        pin.append(effectIcon(key), el('b', '', value));
         pins.append(pin);
       }
       const full = { hp: u.stats.HP, mp: u.stats.MP };
@@ -336,7 +379,8 @@ export class Hud {
   // Now + the next turns. `percent`: the delay of the action chosen or pointed at. Without one, the character's own next
   // turn is not known yet and is left out.
   // Shape tells the sides apart. Only the active unit's own next turn is moved out of line.
-  queue(percent = this.battle.active.side === 'hero' ? null : 100) {
+  // `shifts`: the turns that the chosen action moves, see Battle.shiftsOf(). They get a small arrow.
+  queue(percent = this.battle.active.side === 'hero' ? null : 100, shifts = new Map()) {
     const { battle } = this;
     const list = $('queue');
     const before = new Map([...this.rows].map(([key, item]) => [key, item.getBoundingClientRect()]));
@@ -354,10 +398,11 @@ export class Hud {
     add(battle.active, 'Now', 'now');
     let marked = false;
     const count = this.phone ? QUEUE - 1 : QUEUE;
-    for (const t of battle.forecast(percent ?? 100, 24).filter((t) => percent !== null || t.id !== battle.activeId).slice(0, count)) {
+    for (const t of battle.forecast(percent ?? 100, 24, shifts).filter((t) => percent !== null || t.id !== battle.activeId).slice(0, count)) {
       const mine = t.id === battle.activeId && !marked;
       if (mine) marked = true;
-      add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : '');
+      const moved = shifts.has(t.id) && !seen[t.id] ? (shifts.get(t.id) < battle.units[t.id].counter ? 'sooner' : 'later') : '';
+      add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : moved);
     }
     // A slow action can land beyond the list; show it at the end.
     if (percent !== null && !marked && battle.active.hp > 0) {
@@ -403,9 +448,11 @@ export class Hud {
     const unit = battle.active;
     const gauge = this.#ultPercent(unit.id);
     return [
-      ...unit.abilities.map((a) => {
-        const reason = battle.blockedReason(unit, a);
-        return { kind: a.kind, title: titleOf(a), ability: a, reason, power: heals(a) ? battle.healPower(unit, a) : a.power, note: reason && a.kind === 'ult' ? `${gauge}% full` : reason || costText(a), go: () => this.handlers.choose(a.id) };
+      ...Object.keys(KIND).map((kind) => {
+        const list = unit.abilities.filter((a) => a.kind === kind);
+        if (list.length === 1) return this.#abilityEntry(list[0], gauge);
+        // Two or more of a kind open the second hand.
+        return { kind, title: KIND[kind], deck: list, note: `${list.length} to choose from`, go: () => this.handlers.deck(kind) };
       }),
       { kind: 'move', key: 'M', title: 'Move', left: unit.moveLeft > 0.05 ? `${unit.moveLeft.toFixed(1)} m` : '', reason: unit.moveLeft > 0.05 ? null : 'No walking left', note: unit.moveLeft > 0.05 ? `${unit.moveLeft.toFixed(1)} m left` : 'No walking left', go: this.handlers.move },
       { kind: 'wait', key: 5, title: 'Wait', note: 'Ends the turn', delay: battle.waitPercent(), go: this.handlers.wait },
@@ -413,9 +460,155 @@ export class Hud {
     ];
   }
 
+  #abilityEntry(a, gauge = this.#ultPercent(this.battle.activeId)) {
+    const { battle } = this;
+    const unit = battle.active;
+    const reason = battle.blockedReason(unit, a);
+    const strength = strengthOf(a, onAllies(a) && a.power ? battle.healPower(unit, a) : a.power);
+    return { kind: a.kind, title: titleOf(a), ability: a, reason, strength, note: reason && a.kind === 'ult' && unit.ult < battle.rules.ult.max ? `${gauge}% full` : reason || costText(a), go: () => this.handlers.choose(a.id) };
+  }
+
+  // ---- The second hand: all abilities of one kind ----
+
+  get #deckList() {
+    return this.battle.active.abilities.filter((a) => a.kind === this.deck);
+  }
+
+  // How large its cards are and how many fit on a page: 5 to 8, in two lines on a phone.
+  #handSize(n = this.#deckList.length) {
+    const { phone } = this;
+    const { w, bottom, near } = this.place;
+    const H = Math.max(120, bottom - (phone ? 76 : 16));
+    if (phone) {
+      const lines = n > 4 ? 2 : 1;
+      const cw = (w - 32) / 4;
+      const ch = Math.min(cw * 1.3, (H * 0.66 - 50) / lines);
+      return { cw, ch, lines, per: 8, tall: 50 + lines * (ch + 6) };
+    }
+    const left = $('queue').offsetWidth + 34;
+    const room = 2 * Math.min(near.x - left, w - near.x - 14); // centred below the character, clear of the turn order
+    const per = Math.min(8, n, Math.max(5, Math.floor(room / 104)));
+    const cw = Math.min(150, (H * 0.42) / 1.12, room / per - 8);
+    const ch = Math.max(Math.min(cw * 1.34, H * 0.42), Math.min(150, H * 0.36));
+    return { cw, ch, lines: 1, per, tall: ch + 78 };
+  }
+
+  #pageKey() {
+    return `${this.battle.activeId} ${this.deck}`;
+  }
+
+  // The cards on the page that lies open.
+  deckPage() {
+    const { per } = this.#handSize();
+    const list = this.#deckList;
+    const pages = Math.ceil(list.length / per);
+    const page = Math.min(this.page[this.#pageKey()] ?? 0, pages - 1);
+    return { list: list.slice(page * per, page * per + per), page, pages };
+  }
+
+  // Turns the page by `step`. Returns whether there was one to turn to.
+  turnPage(step) {
+    const { page, pages } = this.deckPage();
+    if (page + step < 0 || page + step >= pages) return false;
+    this.page[this.#pageKey()] = page + step;
+    this.#showDeck(step > 0 ? 'next' : 'prev');
+    return true;
+  }
+
+  #showDeck(move = 'intro') {
+    const box = $('actions');
+    const { phone } = this;
+    const { w, bottom, near } = this.place;
+    const { cw, ch, lines, per, tall } = this.#handSize();
+    const { list, page, pages } = this.deckPage();
+    const step = cw + 8;
+    const wide = phone ? w - 14 : Math.max(300, Math.min(per, list.length) * step - 8);
+    const left = phone ? 7 : near.x - wide / 2;
+    const top = bottom - tall;
+    box.className = `cards deck ${move} ${pages > 1 ? 'many' : ''}`;
+    const put = (b, x, y, width, height) => Object.assign(b.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+
+    const back = el('button', `back ${this.deck}`);
+    back.type = 'button';
+    back.setAttribute('aria-label', `Back from ${KIND[this.deck]}`);
+    back.innerHTML = `<span class="arrow" aria-hidden="true">◀</span><span class="big">${KIND[this.deck]}</span><span class="k" aria-hidden="true">Esc</span>`;
+    back.addEventListener('click', this.handlers.cancel);
+    const backWide = phone ? 160 : 190;
+    put(back, phone && pages > 1 ? left : near.x - backWide / 2, top, backWide, 44);
+
+    const mid = (list.length - 1) / 2;
+    const from = near.x - (list.length * step - 8) / 2;
+    const cards = list.map((a, i) => {
+      const entry = this.#abilityEntry(a);
+      const b = this.#button(entry, i);
+      const k = mid ? (i - mid) / mid : 0;
+      if (phone) put(b, left + (i % 4) * (cw + 6), top + 50 + Math.floor(i / 4) * (ch + 6), cw, ch);
+      else put(b, from + i * step, top + 58 + k * k * 12, cw, ch);
+      b.style.setProperty('--turn', phone ? '0deg' : `${(k * Math.min(5, list.length)).toFixed(2)}deg`);
+      b.style.setProperty('--cw', `${cw}px`);
+      b.innerHTML = `<span class="in"><span class="art">${artHtml(a.id)}</span><span class="big">${a.name}</span>${this.#facts(entry)}${this.#costTag(a)}${phone ? '' : `<span class="k" aria-hidden="true">${i + 1}</span>`}</span>`;
+      return b;
+    });
+    const turn = (step, text, x) => {
+      const b = el('button', `turn ${this.deck}`, text);
+      b.type = 'button';
+      b.disabled = page + step < 0 || page + step >= pages;
+      b.setAttribute('aria-label', step > 0 ? 'Next page' : 'Page before');
+      b.addEventListener('click', () => this.turnPage(step));
+      put(b, x, top, 48, 44);
+      return b;
+    };
+    const right = phone ? left + wide : near.x + backWide / 2 + 170;
+    const no = el('span', 'no', `${page + 1}/${pages}`);
+    put(no, right - 48 - 54, top, 54, 44);
+    box.replaceChildren(back, ...cards, ...(pages > 1 ? [turn(-1, '◀', right - 48 - 54 - 48), no, turn(1, '▶', right - 48)] : []));
+    this.#swipes(box);
+  }
+
+  // The mouse wheel and a swipe turn the page as well.
+  #swipes(box) {
+    if (this.listening) return;
+    this.listening = true;
+    let last = 0;
+    let from = null;
+    box.addEventListener('wheel', (e) => {
+      if (!this.deck) return;
+      e.preventDefault();
+      if (e.timeStamp - last < 250) return;
+      last = e.timeStamp;
+      this.turnPage(Math.sign(e.deltaY || e.deltaX));
+    }, { passive: false });
+    box.addEventListener('touchstart', (e) => (from = e.touches[0].clientX), { passive: true });
+    box.addEventListener('touchend', (e) => {
+      const by = e.changedTouches[0].clientX - from;
+      if (!this.deck || Math.abs(by) < 45) return;
+      e.preventDefault();
+      this.turnPage(-Math.sign(by));
+    });
+  }
+
+  // Shape and range on the left, strength on the right.
+  #facts({ ability: a, strength }) {
+    const reach = a.shape === 'party' ? 'All' : `${reachOf(a)}<i>m</i>`;
+    return `<span class="facts"><span>${a.shape === 'party' ? '' : signHtml(a.shape)}${reach}</span>${strength ? `<span>${signHtml(strength[0])}${strength[1]}</span>` : ''}</span>`;
+  }
+
+  #costTag(a) {
+    const cost = costOf(a);
+    if (!cost) return '';
+    const short = (a.mp ? this.battle.active.mp : this.battle.cp) < cost[0];
+    return `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>`;
+  }
+
   // Shows the cards around the character, or round buttons at the bottom when the zoom is off.
   menu(show) {
     const box = $('actions');
+    if (show && this.deck) {
+      this.#showDeck(this.deckShown === this.#pageKey() ? '' : 'intro');
+      this.deckShown = this.#pageKey();
+      return this.zoom;
+    }
+    this.deckShown = null;
     const entries = show ? this.#entries() : [];
     const key = show ? `${this.battle.turns} ${this.zoom}` : null;
     box.className = `${this.zoom ? 'cards' : 'dock'} ${show ? '' : 'off'} ${show && key !== this.dealt ? 'intro' : ''}`;
@@ -440,7 +633,7 @@ export class Hud {
     const b = this.#button(entry, i);
     const key = phone ? '' : `<span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
     const put = (left, top, width, height) => Object.assign(b.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
-    if (entry.ability) {
+    if (entry.ability || entry.deck) {
       const a = entry.ability;
       const h = cw * 1.4;
       const n = i - 1.5;
@@ -448,11 +641,10 @@ export class Hud {
       put(left, (stack ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (stack ? 2 : 6), cw, h);
       b.style.setProperty('--turn', `${n * (stack ? 2.5 : 5)}deg`);
       b.style.setProperty('--cw', `${cw}px`);
-      const cost = costOf(a);
-      const short = cost && (a.mp ? this.battle.active.mp : this.battle.cp) < cost[0];
-      b.innerHTML = `<span class="in"><span class="art">${signHtml(signOf(a))}</span><span class="big">${entry.title}</span>
-        <span class="facts"><span>${signHtml(a.shape)}${reachOf(a)}<i>m</i></span><span>${signHtml(heals(a) ? 'HP' : a.stat)}${entry.power}</span></span>
-        ${cost ? `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>` : ''}${key}</span>`;
+      const facts = a ? this.#facts(entry) : `<span class="facts more">${entry.deck.length} cards</span>`;
+      b.innerHTML = `<span class="in"><span class="art">${signHtml(a ? signOf(a) : entry.kind)}</span><span class="big">${entry.title}</span>
+        ${facts}${a ? this.#costTag(a) : ''}${key}</span>`;
+      b.classList.toggle('pile', !a);
       return b;
     }
     const tw = stack ? (hand.w - 12) / 3 : 166;
@@ -476,7 +668,7 @@ export class Hud {
     b.type = 'button';
     b.style.setProperty('--n', i);
     if (entry.reason) b.setAttribute('aria-disabled', 'true');
-    b.setAttribute('aria-label', a ? `${entry.title}: ${a.name}, ${entry.note}. ${shapeText(a)}, range ${reachOf(a)} m, ${heals(a) ? `heals ${entry.power} HP` : `power ${a.power}`}` : `${entry.title}: ${entry.note}`);
+    b.setAttribute('aria-label', a ? `${entry.title === a.name ? '' : `${entry.title}: `}${a.name}, ${entry.note}. ${[a.text, shapeText(a), a.shape !== 'party' && `range ${reachOf(a)} m`, entry.strength?.[2]].filter(Boolean).join(', ')}` : `${entry.title}: ${entry.note}`);
     // Wait has no later step that could show the new turn order, so pointing at it does.
     const look = () => {
       this.tell(entry);
@@ -500,10 +692,10 @@ export class Hud {
 
   // What a card does or why it cannot be used, in the hint at the bottom. By key as by click.
   tell(entry) {
-    if (typeof entry === 'string') entry = this.#entries().find((e) => (e.ability?.id ?? e.kind) === entry);
+    if (typeof entry === 'string') entry = this.#entries().find((e) => (e.ability?.id ?? e.kind) === entry) ?? this.#abilityEntry(this.battle.active.abilities.find((a) => a.id === entry));
     const a = entry.ability;
     this.hint('');
-    $('hint').append(el('b', '', a ? a.name : entry.title), ` ${entry.note}${a ? `. ${shapeText(a)}` : ''}${a && heals(a) ? `, heals ${entry.power} HP` : ''}`);
+    $('hint').append(el('b', '', a ? a.name : entry.title), ` ${entry.note}${a ? `. ${a.text ?? shapeText(a)}` : ''}${a && (heals(a) || a.shield) ? `, ${entry.strength[2]}` : ''}`);
   }
 
   // The chosen action cuts across the screen while the camera pulls back. It blocks no click and adds no waiting.

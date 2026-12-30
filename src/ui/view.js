@@ -87,9 +87,10 @@ export class View {
     this.gliding = false;
     this.dim = this.dimGoal = 0;
     this.units = battle.units.map((u) => ({
-      id: u.id, stats: u.stats, name: u.name, r: u.r, x: u.x, y: u.y, hp: u.hp, shownHp: u.hp, buff: 0, alpha: 1,
+      id: u.id, stats: u.stats, name: u.name, r: u.r, x: u.x, y: u.y, hp: u.hp, shownHp: u.hp, buff: 0, shield: u.shield, alpha: 1,
       facing: u.side === 'hero' ? 0 : Math.PI, flash: 0, fade: u.hp > 0 ? 1 : 0,
     }));
+    this.guard = battle.guard;
     this.bubbles = [];
     this.texts = [];
     this.effects = [];
@@ -102,7 +103,8 @@ export class View {
 
   // `place`: the screen (w, h), the part left free for the whole arena (safe), where a character in close-up stands and
   // how many pixels a metre is there (near), and whether the field stands upright (turned).
-  layout(place) {
+  // `jump`: false leaves the camera where it is, for a glide to the new place.
+  layout(place, jump = true) {
     this.place = place;
     const { w, h } = place;
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -116,7 +118,7 @@ export class View {
     this.camera.turned = place.turned;
     const tall = Math.min(2.4, Math.max(...this.units.map(figureHeight)));
     this.wide = this.camera.wide(this.battle.world, place.safe, tall);
-    if (!this.gliding) this.#point(this.#goal());
+    if (jump && !this.gliding) this.#point(this.#goal());
   }
 
   // The shot that belongs to the current focus.
@@ -463,6 +465,7 @@ export class View {
       if (e.type === 'turn') {
         this.activeId = e.id;
         for (const v of this.units) v.buff = this.battle.units[v.id].buff; // boosts run out between turns
+        this.guard = this.battle.guard;
         onEvent(e);
       } else if (e.type === 'move') await this.#playMove(u, e, onEvent);
       else if (e.type === 'cast') {
@@ -474,8 +477,9 @@ export class View {
         hitDelay = 0.09;
         const by = this.units[e.by];
         u.hp = e.hp;
+        u.shield = e.shield;
         u.flash = 1;
-        this.say(u, String(e.damage), u.stats.side === 'hero' ? '#c22b14' : INK, 0.85);
+        this.say(u, e.absorbed && !e.damage ? 'Shield' : String(e.damage), u.stats.side === 'hero' ? '#c22b14' : INK, 0.85);
         if (e.hp <= 0) this.say(u, 'KO', '#c22b14', 0.7, 1.25);
         if (e.hp > 0) u.facing = angleTo(u, by);
         if (!this.calm) this.shake = Math.min(1, 0.25 + e.damage / 500);
@@ -483,6 +487,25 @@ export class View {
       } else if (e.type === 'heal') {
         u.hp = e.hp;
         this.say(u, `+${e.amount} HP`, BUBBLE_TEXT.heal[1], 0.75);
+        onEvent(e);
+      } else if (e.type === 'shield') {
+        u.shield = e.shield;
+        this.say(u, `Shield ${e.shield}`, '#1f66c4', 0.7);
+        onEvent(e);
+      } else if (e.type === 'guard') {
+        this.guard = e.id;
+        for (const v of this.units) if (v.hp > 0 && v.stats.side === u.stats.side) this.say(v, 'Cannot fall', '#4d7a12', 0.6);
+        onEvent(e);
+      } else if (e.type === 'push') {
+        // All pushes of one action happen together.
+        const by = this.tween(0.22, (t) => {
+          u.x = e.from.x + (e.to.x - e.from.x) * t;
+          u.y = e.from.y + (e.to.y - e.from.y) * t;
+        });
+        if (events[events.indexOf(e) + 1]?.type !== 'push') await by;
+        onEvent(e);
+      } else if (e.type === 'shift') {
+        this.say(u, `Turn ${e.by < 0 ? 'sooner' : 'later'}`, e.by < 0 ? '#0e7f72' : '#7a4fc0', 0.62, 1.05);
         onEvent(e);
       } else if (e.type === 'bubble') {
         const b = { ...e.bubble, grow: 0 };
@@ -494,7 +517,7 @@ export class View {
         onEvent(e);
       }
     }
-    if (events.some((e) => e.type === 'hit' || e.type === 'heal' || e.type === 'wait')) await this.wait(0.45);
+    if (events.some((e) => ['hit', 'heal', 'wait', 'shield', 'shift', 'guard'].includes(e.type))) await this.wait(0.45);
   }
 
   async #playMove(u, e, onEvent) {
@@ -541,11 +564,10 @@ export class View {
     }
     const { x, y } = u;
     if (ability.target === 'ally') {
-      if (target !== u) {
-        this.effects.push({ kind: 'shot', from: { x, y }, to: { x: target.x, y: target.y }, color: HEAL_AIM, age: 0, life: 0.17 });
-        await this.wait(0.16);
-      }
-      this.effects.push({ kind: 'charge', x: target.x, y: target.y, r: target.r, color: HEAL_AIM, age: 0, life: 0.5 });
+      const all = e.targets.map((id) => this.units[id]);
+      for (const t of all) if (t !== u) this.effects.push({ kind: 'shot', from: { x, y }, to: { x: t.x, y: t.y }, color: HEAL_AIM, age: 0, life: 0.17 });
+      if (all.some((t) => t !== u)) await this.wait(0.16);
+      for (const t of all) this.effects.push({ kind: 'charge', x: t.x, y: t.y, r: t.r, color: HEAL_AIM, age: 0, life: 0.5 });
       return;
     }
     const lunge = ability.shape === 'single' && ability.range > 3 ? -0.18 : 0.4;
@@ -556,9 +578,9 @@ export class View {
     });
     if (ability.shape === 'single') {
       if (ability.range > 3) {
-        const shot = { kind: 'shot', from: { x, y }, to: { x: target.x, y: target.y }, color, age: 0, life: 0.17 };
+        const shot = { kind: 'shot', from: { x, y }, to: { x: target.x, y: target.y }, color, age: 0, life: ability.ignoresCover ? 0.34 : 0.17, high: ability.ignoresCover ? 3 : 0 };
         this.effects.push(shot);
-        await this.wait(0.16);
+        await this.wait(shot.life - 0.01);
       } else await this.wait(0.1);
       this.effects.push({ kind: 'slash', x: target.x, y: target.y, angle: u.facing, color, age: 0, life: 0.25 });
     } else {
@@ -605,7 +627,8 @@ export class View {
   #drawAimFloor(g) {
     const { ability, caster, aim, sight } = this.aim;
     g.save();
-    if (ability.range !== undefined) {
+    if (ability.shape === 'party') return g.restore();
+    if (ability.range) {
       g.strokeStyle = '#5a4a35';
       g.lineWidth = 2;
       g.setLineDash([9, 7]);
@@ -728,7 +751,7 @@ export class View {
     } else if (e.kind === 'shot') {
       const spot = (k) => {
         const p = this.camera.project(e.from.x + (e.to.x - e.from.x) * k, e.from.y + (e.to.y - e.from.y) * k);
-        return [p.x, p.y - 0.8 * p.s];
+        return [p.x, p.y - (0.8 + (e.high ?? 0) * 4 * k * (1 - k)) * p.s];
       };
       g.lineCap = 'round';
       for (const [color, width] of [[INK, 0.2], [e.color, 0.12]]) {
@@ -766,6 +789,11 @@ export class View {
     const color = u.stats.side === 'hero' ? HERO : ENEMY;
     g.save();
     g.globalAlpha = u.fade * this.#veil(u);
+    if (u.shield > 0 || (this.guard !== null && u.stats.side === 'hero')) {
+      const ring = this.#onFloor(circle(u, u.r + (u.buff > 0 ? 0.36 : 0.25)));
+      g.fillStyle = this.guard !== null ? 'rgba(170,220,90,.75)' : 'rgba(110,175,255,.8)';
+      g.fill(ring);
+    }
     if (u.buff > 0) {
       g.fillStyle = 'rgba(242,182,50,.7)';
       g.fill(this.#onFloor(circle(u, u.r + 0.25)));
