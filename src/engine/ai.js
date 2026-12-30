@@ -91,7 +91,7 @@ export function extraValue(battle, unit, ability, targets) {
   return value;
 }
 
-function bestActionFrom(battle, unit, spot, abilities, must) {
+function bestActionFrom(battle, unit, spot, abilities, must, healWorth) {
   let best = null;
   const caster = { ...unit, x: spot.x, y: spot.y };
   const viewOn = battle.sightOf(caster);
@@ -118,7 +118,7 @@ function bestActionFrom(battle, unit, spot, abilities, must) {
           const lost = t.stats.HP - t.hp;
           const heal = battle.healPower(unit, ability);
           // It wastes no MP on scratches. Healed HP counts for more, the more of its HP the ally has lost.
-          if (lost >= heal || (ability.shape === 'party' && lost > 0)) value += (Math.min(heal, lost) * lost) / t.stats.HP;
+          if (lost >= heal || (ability.shape === 'party' && lost > 0)) value += Math.min(heal, lost) * healWorth(lost / t.stats.HP);
           continue;
         }
         // Until a bomb goes off, some walk out of its circle.
@@ -137,7 +137,8 @@ function bestActionFrom(battle, unit, spot, abilities, must) {
 const usable = (battle, unit) => unit.abilities.filter((a) => !battle.blockedReason(unit, a));
 
 // Returns { path, abilityId, point }. No path = stay, no abilityId = wait.
-export function planTurn(battle) {
+// `spotWorth(spot)` and `healWorth(share of HP lost)` let the automatic test players judge more carefully than an enemy does.
+export function planTurn(battle, { spotWorth = () => 0, healWorth = (lost) => lost } = {}) {
   const unit = battle.active;
   const must = battle.mustHit(unit); // taunted
   const foes = must ? [must] : battle.foesOf(unit);
@@ -147,11 +148,11 @@ export function planTurn(battle) {
   const ranged = unit.abilities[0].range > 3;
   let best = null;
   for (const spot of spots) {
-    const action = bestActionFrom(battle, unit, spot, abilities, must);
+    const action = bestActionFrom(battle, unit, spot, abilities, must, healWorth);
     if (!action) continue;
     // Ties go to the shorter walk. Shooters also like to keep their distance.
     const gap = Math.min(...foes.map((f) => dist(f, spot)));
-    const value = action.value - spot.cost * 0.5 + (ranged ? Math.min(gap, 6) * 2 : 0);
+    const value = action.value - spot.cost * 0.5 + (ranged ? Math.min(gap, 6) * 2 : 0) + spotWorth(spot);
     if (!best || value > best.total) best = { ...action, total: value, spot };
   }
   if (best) return { path: best.spot.stay ? null : reach.pathTo(best.spot), abilityId: best.ability.id, point: best.point };

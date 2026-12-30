@@ -25,7 +25,7 @@ export function makeGem(data, el, level, rng) {
   return { el, level, greater, stats: [main, { ...loss, v: -loss.v }] };
 }
 
-function addToBag(party, gem) {
+export function addToBag(party, gem) {
   party.nextGem = (party.nextGem ?? 0) + 1;
   const kept = { id: party.nextGem, ...gem };
   party.bag = [...(party.bag ?? []), kept];
@@ -53,6 +53,17 @@ export function stackStats({ gems }, a, b) {
   return [...gains, ...losses].slice(0, gems.maxLines);
 }
 
+// One line of a gem drawn again. It keeps the worth that a line of this gem has, so a combined gem gains nothing extra.
+export function reforgeLine(data, gem, index, rng) {
+  const gains = gem.stats.filter((l) => l.v > 0).length || 1;
+  const old = gem.stats[index];
+  const line = rollStat(data, rng.pick(data.gems.stats), 1, rng);
+  const times = old.v < 0 ? -1 : (Math.max(1, 2 ** (gem.level - 1) / gains)) * (gem.el === 'L' ? data.gems.limitTimes : 1);
+  line.v = roundFor(line.stat, line.v * times) || Math.sign(times);
+  const rest = gem.stats.filter((_, i) => i !== index);
+  return { ...gem, stats: stackStats(data, { stats: rest }, { stats: [line] }) };
+}
+
 // Two matching gems from the bag become one of the next level, which keeps the stats of both.
 export function combine(data, party, idA, idB) {
   const [a, b] = [idA, idB].map((id) => party.bag.find((g) => g.id === id));
@@ -73,7 +84,7 @@ export function placeGem(party, key, slot, gemId = null) {
 // Element points of a character: one of its own, plus the level of each gem.
 export function pointsOf(data, key, slots = []) {
   const points = Object.fromEntries(Object.keys(data.gems.elements).map((el) => [el, 0]));
-  points[data.units[key].core]++;
+  points[data.units[key].core] += 1 + (data.units[key].morePoints ?? 0);
   for (const gem of slots) if (gem) points[gem.el] += gem.level;
   return points;
 }

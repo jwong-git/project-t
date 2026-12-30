@@ -18,6 +18,9 @@ const WORTH = {
   slow_field: { melee: 7, tank: 9, shouta: 9, nana: 8 },
   stagger: { melee: 13 }, drag_in: { tank: 9 }, field_kit: { shouta: 12 }, arc_bolt: { nana: 14 },
   thousand_cuts: { melee: 45 }, rewind: { shouta: 45 }, falling_sky: { nana: 45 }, fortress: { tank: 40 },
+  mend_circle: { melee: 9, tank: 16, shouta: 16, nana: 12 }, star_fall: { melee: 5, tank: 5, shouta: 11 }, standstill: { melee: 6, tank: 8, shouta: 8, nana: 6 },
+  nova: { melee: 8, tank: 8, shouta: 20, nana: 24 }, riposte: { melee: 9 }, dash_cut: { melee: 14 }, swap: { shouta: 3 }, jolt: { shouta: 13 }, second_chance: { shouta: 18 },
+  overload: { nana: 10 }, blink: { nana: 4 }, time_bomb: { nana: 12 }, taunt: { tank: 10 }, raise_wall: { tank: 5 }, guardian_light: { tank: 14 },
 };
 
 function worth(data, key, slots) {
@@ -28,7 +31,7 @@ function worth(data, key, slots) {
   for (const [stat, w] of Object.entries(TASTE[key].stats)) sum += (w * 100 * (stats[stat] - unit[stat])) / unit[stat] / 3;
   for (const id of unit.gemAbilities) {
     const gap = missing(points, data.abilities[id].needs);
-    if (!gap) sum += WORTH[id][key] ?? 0;
+    if (!gap) sum += WORTH[id]?.[key] ?? 0;
   }
   return sum;
 }
@@ -37,7 +40,8 @@ function emptySlots(party) {
   for (const h of party.heroes) h.slots.forEach((gem, i) => gem && placeGem(party, h.key, i));
 }
 
-export function fillSlots(data, party, rng, style) {
+// `merge: false`: gems are not combined here, because a run allows that only in a shop or a forge.
+export function fillSlots(data, party, rng, style, { merge = true } = {}) {
   emptySlots(party);
   const room = party.heroes.length * data.gems.slots;
   // With more gems than slots, pairs are combined, the weakest first.
@@ -46,7 +50,7 @@ export function fillSlots(data, party, rng, style) {
     for (const a of bag) for (const b of bag) if (canCombine(data, a, b)) return [a, b];
     return null;
   };
-  for (let two = pair(); two && party.bag.length > room; two = pair()) combine(data, party, two[0].id, two[1].id);
+  for (let two = merge && pair(); two && party.bag.length > room; two = pair()) combine(data, party, two[0].id, two[1].id);
   const keys = party.heroes.map((h) => h.key);
   if (style === 'plain') {
     for (const gem of [...party.bag].sort((a, b) => b.level - a.level)) {

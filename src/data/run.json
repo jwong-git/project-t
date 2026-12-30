@@ -1,0 +1,258 @@
+{
+ "startGems": [1, 1, 1, 1, 1],
+ "gems": { "battle": [1, 1, 1], "elite": [1, 1, 1, 1], "boss": [1, 1, 1, 2] },
+ "coins": { "battle": [20, 25, 30], "elite": [30, 35, 40], "boss": [50, 60, 70] },
+ "standUp": 10,
+ "camp": { "percent": 50 },
+ "shop": {
+  "rest": { "percent": 25, "price": [20, 25, 30] },
+  "gems": 3,
+  "levels": [
+   [1, 0, 0],
+   [0.7, 0.3, 0],
+   [0.5, 0.4, 0.1]
+  ],
+  "gemPrice": [25, 55, 110],
+  "combine": 20,
+  "combineMore": 10,
+  "reroll": 15,
+  "priceUp": [1, 1.25, 1.5]
+ },
+ "forge": { "step": 10, "max": 90 },
+ "events": {
+  "candy": {
+   "1": { "gems": [1], "hurt": 12 },
+   "2": { "coins": 10 }
+  },
+  "cart": {
+   "1": { "coins": 45, "stronger": 12 },
+   "2": { "coins": 15 }
+  },
+  "door": {
+   "1": { "gems": [1], "hurt": 25, "who": "tank" },
+   "2": { "coins": 10 }
+  },
+  "buffet": {
+   "1": { "heal": 45, "late": 70, "who": "melee" },
+   "2": { "heal": 15 }
+  },
+  "teapot": {
+   "1": { "price": 35, "greater": 2 },
+   "2": {}
+  },
+  "quiz": {
+   "1": {
+    "chance": 50,
+    "gems": [1],
+    "bad": { "stronger": 12 }
+   },
+   "2": { "coins": 10 }
+  },
+  "coat": {
+   "1": {
+    "chance": 70,
+    "boost": { "ATK": 20 },
+    "who": "melee",
+    "bad": {
+     "boost": { "SPD": -15 },
+     "who": "melee"
+    }
+   },
+   "2": { "coins": 20 }
+  },
+  "traps": {
+   "1": { "coins": 45, "hurt": 18 },
+   "2": { "coins": 12 }
+  }
+ },
+ "exp": { "battle": 10, "elite": 15, "boss": 30, "win": 40, "perPoint": 15, "least": 15 },
+ "tree": {
+  "need": 10,
+  "milestoneCost": 3,
+  "tiers": [
+   {
+    "milestone": { "id": "milestone-1", "text": "Shops have 1 more gem and 1 reroll", "shelf": 1, "rerolls": 1 },
+    "upgrades": [
+     {
+      "id": "melee-1",
+      "who": "melee",
+      "text": "ATK +6%",
+      "stats": { "ATK": 6 }
+     },
+     { "id": "melee-2", "who": "melee", "text": "Start each run with a Power gem", "gem": "P" },
+     {
+      "id": "melee-3",
+      "who": "melee",
+      "text": "Cleave reaches 0.5 m further",
+      "ability": "melee_skill",
+      "add": { "radius": 0.5 }
+     },
+     {
+      "id": "shouta-1",
+      "who": "shouta",
+      "text": "MAG +6%",
+      "stats": { "MAG": 6 }
+     },
+     { "id": "shouta-2", "who": "shouta", "text": "Start each run with a Guard gem", "gem": "G" },
+     {
+      "id": "shouta-3",
+      "who": "shouta",
+      "text": "Heal gives 15% more HP",
+      "ability": "shouta_magic",
+      "times": { "power": 1.15 }
+     },
+     {
+      "id": "nana-1",
+      "who": "nana",
+      "text": "MAG +6%",
+      "stats": { "MAG": 6 }
+     },
+     { "id": "nana-2", "who": "nana", "text": "Start each run with a Sorcery gem", "gem": "S" },
+     {
+      "id": "nana-3",
+      "who": "nana",
+      "text": "Star fall is 0.4 m wider",
+      "ability": "nana_magic",
+      "add": { "radius": 0.4 }
+     },
+     {
+      "id": "tank-1",
+      "who": "tank",
+      "text": "DEF +6%",
+      "stats": { "DEF": 6 }
+     },
+     { "id": "tank-2", "who": "tank", "text": "Start each run with a Limit gem", "gem": "L" },
+     {
+      "id": "tank-3",
+      "who": "tank",
+      "text": "Shield rush reaches 1.5 m further",
+      "ability": "tank_skill",
+      "add": { "length": 1.5 }
+     }
+    ]
+   },
+   {
+    "milestone": { "id": "milestone-2", "text": "One more use without risk at each forge", "safe": 1 },
+    "upgrades": [
+     {
+      "id": "melee-4",
+      "who": "melee",
+      "text": "HP +8%",
+      "stats": { "HP": 8 }
+     },
+     { "id": "melee-5", "who": "melee", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     {
+      "id": "melee-6",
+      "who": "melee",
+      "text": "Arc wave costs 30% less MP",
+      "ability": "melee_magic",
+      "times": { "mp": 0.7 }
+     },
+     {
+      "id": "shouta-4",
+      "who": "shouta",
+      "text": "HP +8%",
+      "stats": { "HP": 8 }
+     },
+     { "id": "shouta-5", "who": "shouta", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     {
+      "id": "shouta-6",
+      "who": "shouta",
+      "text": "Heal costs 30% less MP",
+      "ability": "shouta_magic",
+      "times": { "mp": 0.7 }
+     },
+     {
+      "id": "nana-4",
+      "who": "nana",
+      "text": "HP +8%",
+      "stats": { "HP": 8 }
+     },
+     { "id": "nana-5", "who": "nana", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     {
+      "id": "nana-6",
+      "who": "nana",
+      "text": "Star fall costs 30% less MP",
+      "ability": "nana_magic",
+      "times": { "mp": 0.7 }
+     },
+     {
+      "id": "tank-4",
+      "who": "tank",
+      "text": "HP +8%",
+      "stats": { "HP": 8 }
+     },
+     { "id": "tank-5", "who": "tank", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     {
+      "id": "tank-6",
+      "who": "tank",
+      "text": "Shockwave costs 30% less MP",
+      "ability": "tank_magic",
+      "times": { "mp": 0.7 }
+     }
+    ]
+   },
+   {
+    "milestone": { "id": "milestone-3", "text": "One more gem slot for everyone", "slots": 1 },
+    "upgrades": [
+     {
+      "id": "melee-7",
+      "who": "melee",
+      "text": "ATK +5%",
+      "stats": { "ATK": 5 }
+     },
+     { "id": "melee-8", "who": "melee", "text": "One more free Power point", "points": 1 },
+     {
+      "id": "melee-9",
+      "who": "melee",
+      "text": "Thousand cuts needs 1 Limit less",
+      "ability": "thousand_cuts",
+      "needsLess": { "L": 1 }
+     },
+     {
+      "id": "shouta-7",
+      "who": "shouta",
+      "text": "MAG +5%",
+      "stats": { "MAG": 5 }
+     },
+     { "id": "shouta-8", "who": "shouta", "text": "One more free Guard point", "points": 1 },
+     {
+      "id": "shouta-9",
+      "who": "shouta",
+      "text": "Rewind needs 1 Limit less",
+      "ability": "rewind",
+      "needsLess": { "L": 1 }
+     },
+     {
+      "id": "nana-7",
+      "who": "nana",
+      "text": "MAG +5%",
+      "stats": { "MAG": 5 }
+     },
+     { "id": "nana-8", "who": "nana", "text": "One more free Sorcery point", "points": 1 },
+     {
+      "id": "nana-9",
+      "who": "nana",
+      "text": "Falling sky needs 1 Limit less",
+      "ability": "falling_sky",
+      "needsLess": { "L": 1 }
+     },
+     {
+      "id": "tank-7",
+      "who": "tank",
+      "text": "DEF +5%",
+      "stats": { "DEF": 5 }
+     },
+     { "id": "tank-8", "who": "tank", "text": "One more free Guard point", "points": 1 },
+     {
+      "id": "tank-9",
+      "who": "tank",
+      "text": "Fortress needs 1 Limit less",
+      "ability": "fortress",
+      "needsLess": { "L": 1 }
+     }
+    ]
+   }
+  ]
+ }
+}

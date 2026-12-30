@@ -2,6 +2,7 @@
 import { data } from '../src/data/index.js';
 import { extraValue, planRandomTurn, planTurn, runPlan } from '../src/engine/ai.js';
 import { Battle, createParty, isHeal, isStrike, restParty } from '../src/engine/battle.js';
+import { dist } from '../src/engine/geometry.js';
 import { giveGems } from '../src/engine/gems.js';
 import { createRng } from '../src/engine/rng.js';
 import { aimAt } from '../src/engine/shapes.js';
@@ -40,14 +41,34 @@ function planBeginnerTurn(battle, rng) {
 
 export function playBattle(where, party, seed, policy, { rulebook = data, watch } = {}) {
   const rng = createRng(seed);
+  return playOut(new Battle(rulebook, where, party, rng), seed, policy, rng, watch);
+}
+
+// A careful player spreads out against area attacks, keeps weak characters back, and heals before it is too late.
+const CARE = { crowd: Number(process.env.CROWD ?? 14), near: Number(process.env.NEAR ?? 10), heal: Number(process.env.HEALW ?? 1.6) };
+function planCarefulTurn(battle) {
+  const unit = battle.active;
+  const friends = battle.alive('hero').filter((u) => u !== unit);
+  const foes = battle.foesOf(unit);
+  const area = foes.some((f) => f.abilities.some((a) => a.shape !== 'single' && a.power));
+  const big = foes.some((f) => f.stats.steady);
+  const soft = Math.max(0, 1.2 - (unit.hp / 700));
+  return planTurn(battle, {
+    spotWorth: (spot) => -(area ? CARE.crowd * (big ? 1.5 : 1) * friends.filter((f) => dist(f, spot) < 3.4).length : 0) - CARE.near * soft * foes.filter((f) => dist(f, spot) < 3).length,
+    healWorth: (lost) => CARE.heal * lost,
+  });
+}
+
+// Plays a battle that is ready until it ends.
+export function playOut(battle, seed, policy, rng = createRng(seed), watch) {
   const slip = createRng(seed + 977);
-  const battle = new Battle(rulebook, where, party, rng);
   while (!battle.result && battle.turns < TURN_LIMIT) {
     battle.nextTurn();
     if (battle.result) break; // a time bomb
     const mine = battle.active.side === 'hero';
     const random = policy === 'random' || (mine && (policy === 'randomHeroes' || (policy > 0 && slip.next() < policy)));
     if (mine && policy === 'beginner') runPlan(battle, planBeginnerTurn(battle, slip));
+    else if (mine && policy === 'smart') runPlan(battle, planCarefulTurn(battle));
     else runPlan(battle, random ? planRandomTurn(battle, rng) : planTurn(battle));
     watch?.(battle);
   }
