@@ -53,7 +53,7 @@ test('60 more battles where the heroes act at random also end', { timeout: 300_0
 });
 
 // The camera glides at the start of a turn and after a choice, so places on the screen are only right once it is still.
-const ready = (page) => page.waitForFunction(() => (projectT.mode === 'move' && !projectT.view.gliding) || projectT.mode === 'panel', null, { timeout: 20_000 });
+const ready = (page) => page.waitForFunction(() => (projectT.mode === 'move' && !projectT.view.gliding && !projectT.waitedJustNow) || projectT.mode === 'panel', null, { timeout: 20_000 });
 const still = (page) => page.waitForFunction(() => !projectT.view.gliding);
 // Chooses Move, which shows the whole field and lets the ground be pressed.
 async function startWalk(page) {
@@ -1424,3 +1424,34 @@ test('a double-click on a card neither walks nor attacks', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+for (const input of ['button', 'key', 'held key']) {
+  test(`pressing Wait again right away does not end the next character's turn: ${input}`, async () => {
+    const { page, errors } = await openPage(gameUrl);
+    await page.click('#start');
+    await ready(page);
+    // Two characters in a row, and no enemy between them.
+    await page.evaluate(() => {
+      const { battle } = projectT;
+      battle.alive('enemy').forEach((u) => (u.counter += 1000));
+    });
+    const wait = () => (input === 'button' ? page.evaluate(() => document.querySelector('#actions .wait')?.click()) : page.keyboard.down('5'));
+    const turns = () => page.evaluate(() => projectT.battle.turns);
+    const first = await turns();
+    for (let i = 0; i < 8; i++) {
+      await wait();
+      if (input === 'key') await page.keyboard.up('5');
+      await page.waitForTimeout(input === 'held key' ? 60 : 450);
+    }
+    if (input === 'held key') {
+      await page.waitForTimeout(700);
+      await page.keyboard.up('5');
+    }
+    assert.equal(await turns(), first + 1, 'only the first press counts');
+    await ready(page);
+    await wait();
+    await page.waitForFunction((n) => projectT.battle.turns === n, first + 2);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}

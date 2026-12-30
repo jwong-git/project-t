@@ -10,7 +10,7 @@
   "tank_ult":     { "name": "Quake",       "kind": "ult",    "stat": "ATK", "shape": "circle", "range": 2, "radius": 3.4, "power": 320, "delay": 160 },
 
   "shouta_attack": { "name": "Glint",      "kind": "attack", "stat": "MAG", "shape": "single", "range": 5, "power": 100, "delay": 100 },
-  "shouta_magic":  { "name": "Heal",       "kind": "magic",  "stat": "MAG", "shape": "single", "target": "ally", "range": 6, "power": 100, "mp": 30, "delay": 100 },
+  "shouta_magic":  { "name": "Heal",       "kind": "magic",  "stat": "MAG", "shape": "single", "target": "ally", "range": 6, "power": 100, "mp": 15, "delay": 100 },
   "shouta_skill":  { "name": "Light lance", "kind": "skill", "stat": "MAG", "shape": "line",   "length": 6.5, "width": 1.2, "power": 185, "cp": 2, "delay": 120 },
   "shouta_ult":    { "name": "Daybreak",   "kind": "ult",    "stat": "MAG", "shape": "line",   "length": 13, "width": 1.6, "power": 340, "delay": 160 },
 
@@ -25,8 +25,8 @@
   "brute_skill":    { "name": "Slam",      "kind": "skill",  "stat": "ATK", "shape": "circle", "range": 1.6, "radius": 1.8, "power": 110, "delay": 140 },
   "shooter_attack": { "name": "Fire",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 6, "power": 90, "delay": 100 },
   "shooter_skill":  { "name": "Scatter",   "kind": "skill",  "stat": "ATK", "shape": "fan",    "radius": 4.5, "angle": 60, "power": 90, "delay": 130 },
-  "boss_attack":    { "name": "Crush",     "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.8, "power": 80, "delay": 100 },
-  "boss_sweep":     { "name": "Sweep",     "kind": "skill",  "stat": "ATK", "shape": "fan",    "radius": 4, "angle": 90, "power": 62, "delay": 130 },
-  "boss_blast":     { "name": "Blast",     "kind": "skill",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 2.2, "power": 72, "delay": 140 },
-  "boss_beam":      { "name": "Beam",      "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 9, "width": 1.5, "power": 76, "delay": 160 }
+  "boss_attack":    { "name": "Crush",     "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.8, "power": 72, "delay": 100 },
+  "boss_sweep":     { "name": "Sweep",     "kind": "skill",  "stat": "ATK", "shape": "fan",    "radius": 4, "angle": 90, "power": 56, "delay": 130 },
+  "boss_blast":     { "name": "Blast",     "kind": "skill",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 2.2, "power": 65, "delay": 140 },
+  "boss_beam":      { "name": "Beam",      "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 9, "width": 1.5, "power": 68, "delay": 160 }
 }

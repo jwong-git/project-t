@@ -23,7 +23,7 @@ All rules and numbers are in `src/data/`, apart from the code:
 | `rules.json` | Turn delay, CP, Ultimate gauge, bubbles, healing between battles |
 | `battles.json` | Arena shape, obstacles, enemies and starting places |
 
-Distances are in metres. After a change, run `npm run sim` to see how hard the battles are when the AI plays both sides.
+Distances are in metres. After a change, run `npm run sim` to see how hard the battles are when the AI plays both sides. `npm run sim -- 100 beginner` plays like a beginner instead of perfectly; check both.
 
 ## Code
 

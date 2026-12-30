@@ -6,7 +6,31 @@ import { createRng } from '../src/engine/rng.js';
 
 export const TURN_LIMIT = 300;
 
-// `policy`: 'smart', 'random' (both sides), 'randomHeroes', or a chance from 0 to 1 that a character's turn is careless.
+// `policy`: 'smart', 'random' (both sides), 'randomHeroes', 'beginner', or a chance from 0 to 1 that a character's turn is careless.
+// A beginner looks at a few spots only, takes a sensible action but often not the best one, and heals only below half HP.
+function planBeginnerTurn(battle, rng) {
+  const unit = battle.active;
+  const reach = battle.reach();
+  const spots = [null, ...Array.from({ length: reach.cells.length ? 6 : 0 }, () => rng.pick(reach.cells))];
+  let best = null;
+  for (const spot of spots) {
+    const there = spot ? { ...unit, x: spot.x, y: spot.y } : unit;
+    for (const ability of unit.abilities) {
+      if (battle.blockedReason(unit, ability)) continue;
+      const heal = ability.target === 'ally';
+      for (const target of battle.candidates(there, ability)) {
+        if (heal && target.hp / target.stats.HP > 0.5) continue;
+        const point = battle.aimPoint(there, ability, target);
+        if (!point) continue;
+        const value = (heal ? 160 : battle.expectedDamage(unit, ability, target)) * (0.4 + 0.6 * rng.next());
+        if (!best || value > best.value) best = { value, spot, ability, point };
+      }
+    }
+  }
+  if (!best) return planTurn(battle);
+  return { path: best.spot && reach.pathTo(best.spot), abilityId: best.ability.id, point: best.point };
+}
+
 export function playBattle(index, party, seed, policy) {
   const rng = createRng(seed);
   const slip = createRng(seed + 977);
@@ -15,7 +39,8 @@ export function playBattle(index, party, seed, policy) {
     battle.nextTurn();
     const mine = battle.active.side === 'hero';
     const random = policy === 'random' || (mine && (policy === 'randomHeroes' || (policy > 0 && slip.next() < policy)));
-    runPlan(battle, random ? planRandomTurn(battle, rng) : planTurn(battle));
+    if (mine && policy === 'beginner') runPlan(battle, planBeginnerTurn(battle, slip));
+    else runPlan(battle, random ? planRandomTurn(battle, rng) : planTurn(battle));
   }
   return battle;
 }

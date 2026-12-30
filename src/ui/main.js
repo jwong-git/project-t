@@ -212,8 +212,15 @@ const endTurnWith = guard(async (events) => {
   await advance();
 });
 
+// A second press on Wait soon after the first belongs to the turn that just ended, not to the next character.
+const WAIT_GAP = 1000; // milliseconds
+let lastWait = -Infinity;
+const waitedJustNow = () => (performance.now() - lastWait) * view.speed < WAIT_GAP;
+
 function doWait() {
-  if (mode !== 'move' && mode !== 'aim') return;
+  const again = waitedJustNow();
+  lastWait = performance.now();
+  if ((mode !== 'move' && mode !== 'aim') || again) return;
   hud.queue(battle.waitPercent());
   endTurnWith(battle.wait());
 }
@@ -533,5 +540,6 @@ if (__CHANNEL__ !== 'release') {
     get battle() { return battle; },
     get mode() { return mode; },
     get walking() { return walking; },
+    get waitedJustNow() { return waitedJustNow(); },
   };
 }
