@@ -91,6 +91,8 @@ export class View {
       facing: u.side === 'hero' ? 0 : Math.PI, flash: 0, fade: u.hp > 0 ? 1 : 0,
     }));
     this.guard = battle.guard;
+    this.bombs = [];
+    this.coming = null; // where obstacles will move
     this.bubbles = [];
     this.texts = [];
     this.effects = [];
@@ -438,7 +440,9 @@ export class View {
     for (const u of this.units) {
       u.flash = Math.max(0, u.flash - dt * 5);
       u.shownHp += (u.hp - u.shownHp) * Math.min(1, dt * 7);
-      if (u.hp <= 0) u.fade = Math.max(0, u.fade - dt * 2);
+      // The fallen show faintly while someone can be brought back.
+      const least = this.aim?.ability.revive && u.stats.side === this.aim.caster.side ? 0.45 : 0;
+      if (u.hp <= 0) u.fade = u.fade < least ? least : Math.max(least, u.fade - dt * 2);
     }
     for (const t of this.texts) t.age += dt;
     this.texts = this.texts.filter((t) => t.age < 1.2);
@@ -464,7 +468,10 @@ export class View {
       const u = this.units[e.id];
       if (e.type === 'turn') {
         this.activeId = e.id;
-        for (const v of this.units) v.buff = this.battle.units[v.id].buff; // boosts run out between turns
+        for (const v of this.units) {
+          const { buff, riposte, overload, taunt } = this.battle.units[v.id]; // these can end between turns
+          Object.assign(v, { buff, riposte, overload, taunt });
+        }
         this.guard = this.battle.guard;
         onEvent(e);
       } else if (e.type === 'move') await this.#playMove(u, e, onEvent);
@@ -480,7 +487,7 @@ export class View {
         u.shield = e.shield;
         u.flash = 1;
         this.say(u, e.absorbed && !e.damage ? 'Shield' : String(e.damage), u.stats.side === 'hero' ? '#c22b14' : INK, 0.85);
-        if (e.hp <= 0) this.say(u, 'KO', '#c22b14', 0.7, 1.25);
+        if (e.hp <= 0) this.say(u, u.stats.falls ?? 'KO', '#c22b14', 0.7, 1.25);
         if (e.hp > 0) u.facing = angleTo(u, by);
         if (!this.calm) this.shake = Math.min(1, 0.25 + e.damage / 500);
         onEvent(e);
@@ -496,6 +503,72 @@ export class View {
         this.guard = e.id;
         for (const v of this.units) if (v.hp > 0 && v.stats.side === u.stats.side) this.say(v, 'Cannot fall', '#4d7a12', 0.6);
         onEvent(e);
+      } else if (e.type === 'stance') {
+        u[e.stance] = true;
+        this.effects.push({ kind: 'charge', x: u.x, y: u.y, r: u.r, color: '#f2b632', age: 0, life: 0.5 });
+        onEvent(e);
+      } else if (e.type === 'taunt') {
+        u.taunt = e.by;
+        this.say(u, 'Taunted', '#b84a12', 0.6, 0.8);
+        onEvent(e);
+      } else if (e.type === 'riposte') {
+        await this.wait(0.3);
+        u.riposte = false;
+        const foe = this.units[e.by];
+        u.facing = angleTo(u, foe);
+        this.say(u, 'Riposte', INK, 0.6, 0.8);
+        this.effects.push({ kind: 'slash', x: foe.x, y: foe.y, angle: u.facing, color: '#fff', age: 0, life: 0.25 });
+        hitDelay = 0.1;
+        onEvent(e);
+      } else if (e.type === 'blink') await this.#playBlink(u, e, onEvent);
+      else if (e.type === 'swap') {
+        const v = this.units[e.with];
+        await this.tween(0.4, (t) => {
+          for (const [w, a, b] of [[u, e.from, e.to], [v, e.to, e.from]]) Object.assign(w, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        });
+        onEvent(e);
+      } else if (e.type === 'revive') {
+        Object.assign(u, { x: e.x, y: e.y, hp: e.hp, shownHp: 0, shield: 0 });
+        this.effects.push({ kind: 'charge', x: e.x, y: e.y, r: u.r, color: HEAL_AIM, age: 0, life: 0.6 });
+        this.say(u, `Back with ${e.hp} HP`, BUBBLE_TEXT.heal[1], 0.65);
+        const from = u.fade;
+        await this.tween(0.5, (t) => (u.fade = from + (1 - from) * t));
+        onEvent(e);
+      } else if (e.type === 'wall') {
+        this.#newBoard();
+        this.effects.push({ kind: 'charge', x: e.wall.x, y: e.wall.y, r: e.wall.r, color: '#e9c998', age: 0, life: 0.5 });
+        onEvent(e);
+      } else if (e.type === 'bomb') {
+        this.bombs.push(e.bomb);
+        onEvent(e);
+      } else if (e.type === 'explode' || e.type === 'burst') {
+        if (e.type === 'explode') this.bombs = this.bombs.filter((b) => b.id !== e.bomb);
+        else await this.wait(0.3);
+        // A bomb ignores obstacles, a falling unit does not.
+        const around = circle(e.aim, 99, 24).map(([x, y]) => ({ x, y }));
+        this.effects.push({ kind: 'area', ability: e.ability, caster: e.aim, aim: e.aim, color: e.type === 'burst' ? ENEMY_AIM : '#9a78e8', sight: e.type === 'burst' ? sightOutline(this.battle.world, e.aim) : around, age: 0, life: 0.6 });
+        if (!this.calm) this.shake = 0.8;
+        await this.wait(0.16);
+        hitDelay = 0;
+        onEvent(e);
+      } else if (e.type === 'shuffleSoon') {
+        this.coming = e.moves;
+        const by = this.units.find((v) => v.stats.shuffles);
+        this.say(by, 'The board will change', '#c22b14', 0.6, 0.9);
+        onEvent(e);
+        await this.wait(0.9);
+      } else if (e.type === 'shuffle') {
+        this.coming = null;
+        this.#newBoard();
+        for (const { to } of e.moves) this.effects.push({ kind: 'charge', x: to.x + (to.w ?? 0) / 2, y: to.y + (to.h ?? 0) / 2, r: to.r ?? to.w / 2, color: '#e9c998', age: 0, life: 0.6 });
+        if (!this.calm) this.shake = 0.7;
+        onEvent(e);
+        await this.wait(0.7);
+      } else if (e.type === 'rule') {
+        const by = this.units.find((v) => v.stats.writesRules && v.hp > 0);
+        if (by && e.key) this.say(by, e.active ? 'The rule counts now' : 'New rule', '#c22b14', 0.55, 0.9);
+        onEvent(e);
+        if (by) await this.wait(0.6);
       } else if (e.type === 'push') {
         // All pushes of one action happen together.
         const by = this.tween(0.22, (t) => {
@@ -517,7 +590,24 @@ export class View {
         onEvent(e);
       }
     }
-    if (events.some((e) => ['hit', 'heal', 'wait', 'shield', 'shift', 'guard'].includes(e.type))) await this.wait(0.45);
+    if (events.some((e) => ['hit', 'heal', 'wait', 'shield', 'shift', 'guard', 'stance', 'taunt', 'swap', 'blink', 'wall', 'bomb', 'revive'].includes(e.type))) await this.wait(0.45);
+  }
+
+  // Obstacles have changed: the floor with their shadows and the blocks are built again.
+  #newBoard() {
+    this.blocks = null;
+    this.ground = this.reachLayer = null;
+    this.#buildBlocks();
+  }
+
+  async #playBlink(u, e, onEvent) {
+    const [from, to] = e.points;
+    this.effects.push({ kind: 'charge', x: from.x, y: from.y, r: u.r, color: '#c39bff', age: 0, life: 0.3 });
+    await this.tween(0.18, (t) => (u.fade = 1 - t));
+    Object.assign(u, to);
+    this.effects.push({ kind: 'charge', x: to.x, y: to.y, r: u.r, color: '#c39bff', age: 0, life: 0.4 });
+    await this.tween(0.18, (t) => (u.fade = t));
+    await this.#playMove(u, { ...e, points: [to, to], length: 0.05 }, onEvent);
   }
 
   async #playMove(u, e, onEvent) {
@@ -558,6 +648,8 @@ export class View {
     if (Math.hypot(look.x - u.x, look.y - u.y) > 0.05) u.facing = angleTo(u, look);
     this.say(u, ability.name, INK, ability.kind === 'ult' ? 0.62 : 0.46, 0.8);
     const color = u.stats.side === 'hero' ? (ability.kind === 'ult' ? '#f2b632' : '#12b8aa') : ENEMY_AIM;
+    // The next event shows what happens.
+    if (['self', 'spot'].includes(ability.shape) || ability.fuse || ability.swap || ability.revive) return void (await this.wait(0.25));
     if (ability.kind === 'ult') {
       this.effects.push({ kind: 'charge', x: u.x, y: u.y, r: u.r, color, age: 0, life: 0.55 });
       await this.wait(0.5);
@@ -625,9 +717,9 @@ export class View {
 
   // The part of the aim that lies on the floor, under the figures.
   #drawAimFloor(g) {
-    const { ability, caster, aim, sight } = this.aim;
+    const { ability, caster, aim, sight, landing, allowed } = this.aim;
     g.save();
-    if (ability.shape === 'party') return g.restore();
+    if (ability.shape === 'party' || ability.shape === 'self') return g.restore();
     if (ability.range) {
       g.strokeStyle = '#5a4a35';
       g.lineWidth = 2;
@@ -638,7 +730,18 @@ export class View {
       g.restore();
       g.setLineDash([]);
     }
-    if (ability.shape !== 'single') {
+    // Where someone will stand, or a wall: red if it cannot be there.
+    const place = ability.shape === 'spot' ? { ...aim, r: ability.r ?? caster.r } : landing && { ...landing, r: caster.r };
+    const mark = () => {
+      const spot = this.#onFloor(circle(place, place.r));
+      g.fillStyle = allowed === false ? 'rgba(229,72,45,.55)' : 'rgba(53,220,203,.65)';
+      g.fill(spot);
+      g.strokeStyle = INK;
+      g.lineWidth = 2.5;
+      g.stroke(spot);
+    };
+    if (ability.shape === 'spot') mark();
+    else if (ability.shape !== 'single') {
       const area = this.#areaPath(ability, caster, aim);
       // The whole shape in grey, then the part that is not behind cover in colour.
       g.fillStyle = 'rgba(51,33,15,.2)';
@@ -652,7 +755,71 @@ export class View {
       g.strokeStyle = INK;
       g.lineWidth = 2.5;
       g.stroke(area);
+      if (place) mark();
     }
+    g.restore();
+  }
+
+  // Things on the floor that will happen: an explosion around whoever is marked for it, time bombs, and new places of obstacles.
+  #drawWarnings(g) {
+    g.save();
+    g.lineWidth = 2.5;
+    for (const u of this.units) {
+      if (!u.stats.burst || u.hp <= 0) continue;
+      const area = this.#onFloor(circle(u, this.battle.data.abilities[u.stats.burst].radius));
+      g.fillStyle = 'rgba(229,72,45,.13)';
+      g.fill(area);
+      g.setLineDash([7, 7]);
+      g.strokeStyle = '#c22b14';
+      g.stroke(area);
+    }
+    for (const b of this.bombs) {
+      const area = this.#onFloor(circle(b, b.radius));
+      g.fillStyle = 'rgba(154,120,232,.28)';
+      g.fill(area);
+      g.setLineDash([10, 5]);
+      g.strokeStyle = '#6b46c4';
+      g.stroke(area);
+    }
+    g.setLineDash([10, 6]);
+    for (const { from, to } of this.coming ?? []) {
+      const area = this.#onFloor(to.type === 'box' ? corners(to) : circle(to, to.r));
+      g.fillStyle = 'rgba(194,43,20,.25)';
+      g.fill(area);
+      g.strokeStyle = '#c22b14';
+      g.stroke(area);
+      const middle = (o) => [o.x + (o.w ?? 0) / 2, o.y + (o.h ?? 0) / 2];
+      g.globalAlpha = 0.5;
+      g.stroke(this.#onFloor([middle(from), middle(to)], false));
+      g.globalAlpha = 1;
+    }
+    g.restore();
+  }
+
+  #drawBomb(g, b) {
+    const { x, y, s } = this.camera.project(b.x, b.y);
+    const beat = this.calm ? 0 : Math.sin(this.clock * 9) * 0.03;
+    g.save();
+    g.translate(x, y);
+    g.scale(s, s);
+    g.fillStyle = INK;
+    g.beginPath();
+    g.arc(0, -0.36, 0.36 + beat, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#9a78e8';
+    g.beginPath();
+    g.arc(0, -0.36, 0.28 + beat, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = INK;
+    g.lineWidth = 0.07;
+    g.beginPath();
+    g.moveTo(0.1, -0.7);
+    g.quadraticCurveTo(0.16, -0.95, 0.36, -0.92);
+    g.stroke();
+    g.fillStyle = '#ffd84a';
+    g.beginPath();
+    g.arc(0.38, -0.92, 0.09 + beat, 0, Math.PI * 2);
+    g.fill();
     g.restore();
   }
 
@@ -909,6 +1076,7 @@ export class View {
       g.scale(this.dpr, this.dpr);
     }
 
+    this.#drawWarnings(g);
     if (this.aim) this.#drawAimFloor(g);
     if (this.path) this.#drawPath(g);
     const units = this.units.filter((u) => u.fade > 0);
@@ -919,6 +1087,7 @@ export class View {
     const standing = [
       ...this.blocks.map((b) => ({ depth: b.depth, draw: () => this.#drawBlock(g, b) })),
       ...this.bubbles.map((b) => ({ depth: this.camera.depth(b.x, b.y), draw: () => this.#drawBubble(g, b) })),
+      ...this.bombs.map((b) => ({ depth: this.camera.depth(b.x, b.y), draw: () => this.#drawBomb(g, b) })),
       ...units.map((u) => ({ depth: this.camera.depth(u.x, u.y), draw: () => this.#drawFigure(g, u) })),
     ];
     for (const { draw } of standing.sort((a, b) => a.depth - b.depth)) draw();
@@ -936,6 +1105,8 @@ export class View {
 
     for (const e of this.effects) if (e.kind === 'shot' || e.kind === 'slash') this.#drawEffect(g, e);
     if (this.aim) this.#drawAimMarks(g);
+    // The same count as in the turn order.
+    for (const b of this.bombs) this.#text(g, `+${Math.max(0, Math.round(b.at - this.battle.time))}`, b.x, b.y, 1.25, 0.5, '#6b46c4');
     if (this.path) {
       const end = this.path.points.at(-1);
       // Once more, faintly, in case a figure stands in front of it.

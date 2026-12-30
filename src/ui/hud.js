@@ -10,18 +10,23 @@ const $ = (id) => document.getElementById(id);
 export const KIND = { attack: 'Attack', magic: 'Magic', skill: 'Skill', ult: 'Ultimate' };
 
 // How far an ability reaches: to its target or the middle of its circle. Lines and fans start at the character, so it is their length.
-const reachOf = (a) => a.range || a.length || a.radius;
+const reachOf = (a) => a.range || a.length || a.radius || 0;
 const onAllies = (a) => a.target === 'ally';
+const onItself = (a) => a.shape === 'self';
 const heals = isHeal;
-const shapeText = (a) => ({ party: 'Whole party', single: a.shift < 0 ? 'One other ally' : onAllies(a) ? 'One ally or yourself' : 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: a.range ? `Circle, ${a.radius} m radius` : `Around the character, ${a.radius} m` })[a.shape];
-const costOf = (a) => (a.mp ? [a.mp, 'MP'] : a.cp ? [a.cp, 'CP'] : null);
-const costText = (a) => costOf(a)?.join(' ') ?? (a.kind === 'ult' ? 'Full gauge' : '+1 CP');
+const shapeText = (a) => ({ party: 'Whole party', self: 'Only the character', spot: 'A free spot on the ground', single: a.revive ? 'One fallen ally' : a.shift < 0 || a.swap ? 'One other ally' : onAllies(a) ? 'One ally or yourself' : 'One enemy', line: `Line, ${a.width} m wide`, fan: `Fan, ${a.angle}°`, circle: a.range ? `Circle, ${a.radius} m radius` : `Around the character, ${a.radius} m` })[a.shape];
+// With `battle`: the cost under the rule that counts now.
+const costOf = (a, battle) => (a.mp ? [battle ? battle.mpCost(a) : a.mp, 'MP'] : a.cp ? [a.cp, 'CP'] : null);
+const costText = (a, battle) => costOf(a, battle)?.join(' ') ?? (a.kind === 'ult' ? 'Full gauge' : '+1 CP');
 // The signs and the name on an ability's card. Healing shows the HP sign, and the HP it gives instead of its power.
-const signOf = (a) => (heals(a) ? 'HP' : a.shield ? 'DEF' : a.shift && !a.power ? (a.shift < 0 ? 'SPD' : 'wait') : a.kind);
+const signOf = (a) => (heals(a) || a.revive ? 'HP' : a.blink || a.swap ? 'move' : a.shape === 'spot' ? 'DEF' : a.skip ? 'wait' : a.shield ? 'DEF' : a.shift && !a.power ? (a.shift < 0 ? 'SPD' : 'wait') : a.kind);
 const titleOf = (a) => (heals(a) ? a.name : KIND[a.kind]);
 // The number on a card: the sign of what it is about, and how much. `amount`: the HP it heals or the shield it gives.
 function strengthOf(a, amount) {
   if (heals(a)) return ['HP', amount, `heals ${amount} HP`];
+  if (a.revive) return ['HP', `${a.revive}%`, `back with ${a.revive}% HP`];
+  if (a.times) return ['magic', `×${a.times}`, `${a.times} times the damage`];
+  if (a.skip) return ['wait', '1', 'one turn lost'];
   if (a.shield) return ['DEF', amount, `shield of ${amount}`];
   if (a.power) return [a.stat, a.hits ? `${a.hits}×${a.power}` : a.power, `power ${a.hits ? `${a.hits} times ` : ''}${a.power}`];
   if (a.shift) return [a.shift < 0 ? 'SPD' : 'wait', `${a.shift > 0 ? '+' : '−'}${Math.abs(a.shift)}`, `${Math.abs(a.shift)} ${a.shift < 0 ? 'sooner' : 'later'}`];
@@ -81,6 +86,7 @@ export class Hud {
     this.deck = null; // the kind whose abilities lie open as the second hand
     this.page = {}; // the page of each second hand, by character and kind
     this.shown.cp = battle.cp;
+    this.#showRule({ key: battle.rule?.key ?? null, active: battle.rule?.active });
     this.refresh();
   }
 
@@ -182,6 +188,8 @@ export class Hud {
     const list = [];
     if (s.buff > 0) list.push({ key: 'buff', value: s.buff, label: `${EFFECTS.buff.name}: ${turns(s.buff)} left`, text: `+${this.battle.rules.bubbles.types.buff.statPercent}% ATK and MAG` });
     if (s.shield > 0) list.push({ key: 'shield', value: s.shield, label: `Shield: takes the next ${s.shield} damage`, text: 'Takes the next damage' });
+    if (s.riposte) list.push({ key: 'riposte', value: '', label: 'Riposte: strikes back at the next enemy that hits', text: 'Strikes back once' });
+    if (s.overload) list.push({ key: 'overload', value: '', label: 'Overload: the next damaging magic hits harder', text: 'Next damaging magic hits harder' });
     if (this.shown.guard !== null) {
       const { name } = this.battle.units[this.shown.guard];
       list.push({ key: 'guard', value: '', label: `Fortress: cannot fall until ${name}'s next turn`, text: `Cannot fall until ${name}'s turn` });
@@ -281,7 +289,7 @@ export class Hud {
       item.append(statIcon(key), el('span', '', u.stats[key]));
       stats.append(item);
     }
-    pop.replaceChildren(el('h2', '', u.name), hp, track, ...(note ? [el('p', '', note)] : []), ...(brief ? [] : [stats]));
+    pop.replaceChildren(el('h2', '', u.name), hp, track, ...(note ? [el('p', '', note)] : []), ...(brief ? [] : [...(u.stats.trait ? [el('p', '', u.stats.trait)] : []), ...(this.battle.mustHit(u) ? [el('p', '', `Must attack ${this.battle.mustHit(u).name}`)] : []), stats]));
     const { offsetWidth: w, offsetHeight: h } = pop;
     const { safe } = this.place;
     const top = safe.y - 6;
@@ -328,11 +336,35 @@ export class Hud {
     if (e.type === 'pickup') Object.assign(s[e.id], { hp: e.hp, mp: e.mp, buff: e.buff });
     if (e.type === 'shield') s[e.id].shield = e.shield;
     if (e.type === 'guard') s.guard = e.id;
+    if (e.type === 'stance') s[e.id][e.stance] = true;
+    if (e.type === 'riposte') s[e.id].riposte = false;
+    if (e.type === 'revive') Object.assign(s[e.id], { hp: e.hp, buff: 0, shield: 0 });
+    if (e.type === 'cast' && e.ability.kind === 'magic' && !onAllies(e.ability) && e.ability.power) s[e.id].overload = false;
+    if (e.type === 'rule') this.#showRule(e);
     if (e.type === 'turn') {
-      this.battle.units.forEach((u) => (s[u.id].buff = u.buff));
+      this.battle.units.forEach((u) => Object.assign(s[u.id], { buff: u.buff, riposte: u.riposte, overload: u.overload }));
       s.guard = this.battle.guard;
     }
     this.refresh();
+  }
+
+  // The Rulebook's rule, under the top edge: first as a warning, then as what counts now.
+  #showRule({ key, active }) {
+    let box = $('rule');
+    if (!box) {
+      box = el('div');
+      box.id = 'rule';
+      box.setAttribute('role', 'status');
+      document.body.append(box);
+    }
+    box.hidden = !key;
+    if (!key) return;
+    const { name, text, icon } = this.battle.data.tricks.rules[key];
+    box.className = active ? 'now' : 'next';
+    box.innerHTML = signHtml(icon);
+    const words = el('p');
+    words.append(el('b', '', `${active ? 'Rule' : 'Next rule'}: ${name}`), el('span', '', active ? text : `${text} From the Rulebook's next turn.`));
+    box.append(words);
   }
 
   refresh() {
@@ -454,8 +486,8 @@ export class Hud {
     const { battle } = this;
     const unit = battle.active;
     const reason = battle.blockedReason(unit, a);
-    const strength = strengthOf(a, onAllies(a) && a.power ? battle.healPower(unit, a) : a.power);
-    return { kind: a.kind, title: titleOf(a), ability: a, reason, strength, note: reason && a.kind === 'ult' && unit.ult < battle.rules.ult.max ? `${gauge}% full` : reason || costText(a), go: () => this.handlers.choose(a.id) };
+    const strength = strengthOf(a, onAllies(a) && a.power && !a.stance ? battle.healPower(unit, a) : a.power);
+    return { kind: a.kind, title: titleOf(a), ability: a, reason, strength, note: reason && a.kind === 'ult' && unit.ult < battle.rules.ult.max ? `${gauge}% full` : reason || costText(a, battle), go: () => this.handlers.choose(a.id) };
   }
 
   // ---- The second hand: all abilities of one kind ----
@@ -477,7 +509,7 @@ export class Hud {
     }
     const left = $('queue').offsetWidth + 34;
     const room = 2 * Math.min(near.x - left, w - near.x - 14); // centred below the character, clear of the turn order
-    const per = Math.min(8, n, Math.max(5, Math.floor(room / 104)));
+    const per = Math.min(8, n, Math.max(5, Math.floor(room / 118)));
     const cw = Math.min(150, (H * 0.42) / 1.12, room / per - 8);
     const ch = Math.max(Math.min(cw * 1.34, H * 0.42), Math.min(150, H * 0.36));
     return { cw, ch, lines: 1, per, tall: ch + 78 };
@@ -579,12 +611,12 @@ export class Hud {
 
   // Shape and range on the left, strength on the right.
   #facts({ ability: a, strength }) {
-    const reach = a.shape === 'party' ? 'All' : `${reachOf(a)}<i>m</i>`;
-    return `<span class="facts"><span>${a.shape === 'party' ? '' : signHtml(a.shape)}${reach}</span>${strength ? `<span>${signHtml(strength[0])}${strength[1]}</span>` : ''}</span>`;
+    const reach = a.shape === 'party' ? 'All' : onItself(a) ? 'Self' : `${reachOf(a)}<i>m</i>`;
+    return `<span class="facts"><span>${a.shape === 'party' || onItself(a) ? '' : signHtml(a.shape === 'spot' ? 'move' : a.shape)}${reach}</span>${strength ? `<span>${signHtml(strength[0])}${strength[1]}</span>` : ''}</span>`;
   }
 
   #costTag(a) {
-    const cost = costOf(a);
+    const cost = costOf(a, this.battle);
     if (!cost) return '';
     const short = (a.mp ? this.battle.active.mp : this.battle.cp) < cost[0];
     return `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>`;
@@ -658,7 +690,7 @@ export class Hud {
     b.type = 'button';
     b.style.setProperty('--n', i);
     if (entry.reason) b.setAttribute('aria-disabled', 'true');
-    b.setAttribute('aria-label', a ? `${entry.title === a.name ? '' : `${entry.title}: `}${a.name}, ${entry.note}. ${[a.text, shapeText(a), a.shape !== 'party' && `range ${reachOf(a)} m`, entry.strength?.[2]].filter(Boolean).join(', ')}` : `${entry.title}: ${entry.note}`);
+    b.setAttribute('aria-label', a ? `${entry.title === a.name ? '' : `${entry.title}: `}${a.name}, ${entry.note}. ${[a.text, shapeText(a), a.shape !== 'party' && !onItself(a) && `range ${reachOf(a)} m`, entry.strength?.[2]].filter(Boolean).join(', ')}` : `${entry.title}: ${entry.note}`);
     // Wait has no later step that could show the new turn order, so pointing at it does.
     const look = () => {
       this.tell(entry);
@@ -734,7 +766,7 @@ export class Hud {
   aim(ability, text, { lock, canLock, canConfirm }) {
     this.aiming = true;
     this.aimHint = text;
-    this.#bar(false, ability.name, costText(ability), signOf(ability));
+    this.#bar(false, ability.name, costText(ability, this.battle), signOf(ability));
     this.#buttons({ back: 'Back', key: 'Esc', lock: canLock ? lock : null, use: canConfirm });
     $('hint').textContent = text;
   }

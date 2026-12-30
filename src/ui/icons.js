@@ -17,6 +17,8 @@ export const STATS = {
 export const EFFECTS = {
   shield: { name: 'Shield', color: '#7db8ff', solid: STATS.DEF.solid, soft: STATS.DEF.soft },
   guard: { name: 'Fortress', color: '#b9e27a', solid: 'M11.4 22H2V3H7V6.5H11.4Z', soft: 'M12.6 22H22V3H17V6.5H12.6Z' },
+  riposte: { name: 'Riposte', color: '#ff9b63', solid: 'M11.4 3L4 3L4 6L8 6L1.6 13L4 15.4L11.4 8ZM11.4 21L6 21L6 18L11.4 18Z', soft: 'M12.6 21L20 21L20 18L16 18L22.4 11L20 8.6L12.6 16ZM12.6 3L18 3L18 6L12.6 6Z' },
+  overload: { name: 'Overload', color: '#c39bff', solid: STATS.MAG.solid, soft: STATS.MAG.soft },
   buff: { name: 'Damage boost', color: '#f2b632', solid: 'M11.4 .9L1.8 7.4L1.8 23L11.4 23ZM11.4 21.67L10.28 21.67L10.28 18.32L6.32 18.32L6.32 16.21L9.29 16.21L9.29 10.51L11.4 7.98ZM5.6 8.63C5.92 10.52 6.68 11.28 8.57 11.6C6.68 11.92 5.92 12.68 5.6 14.57C5.28 12.68 4.52 11.92 2.63 11.6C4.52 11.28 5.28 10.52 5.6 8.63Z', soft: 'M12.6 .9L22.2 7.4L22.2 23L12.6 23ZM12.6 21.67L13.72 21.67L13.72 18.32L17.68 18.32L17.68 16.21L14.71 16.21L14.71 10.51L12.6 7.98ZM18.4 8.63C18.72 10.52 19.48 11.28 21.37 11.6C19.48 11.92 18.72 12.68 18.4 14.57C18.08 12.68 17.32 11.92 15.43 11.6C17.32 11.28 18.08 10.52 18.4 8.63Z' },
 };
 
