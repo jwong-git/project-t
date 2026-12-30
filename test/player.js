@@ -110,7 +110,7 @@ export async function playTurn(page, touch) {
     await choose('m', '.move');
     await still(page);
     // Stand where a few centimetres do not matter and where no enemy's figure hides the floor.
-    const spot = await page.evaluate((p) => {
+    const spot = await page.evaluate(([p, slack]) => {
       const { battle, view } = projectT;
       const unit = battle.active;
       const ability = unit.abilities.find((a) => a.id === p.abilityId);
@@ -120,7 +120,7 @@ export async function playTurn(page, touch) {
       const works = ([dx, dy], at) => !goal || goal === unit || battle.aimPoint({ ...unit, x: at.x + dx, y: at.y + dy }, ability, goal);
       const open = (at) => {
         const { x, y } = view.toClient(at);
-        return !battle.alive('enemy').some((u) => view.isDrawnAt(u, x, y) || view.distanceTo(u, x, y) <= 0.05) && view.peekAt(x, y) === undefined;
+        return !battle.alive('enemy').some((u) => view.isDrawnAt(u, x, y) || view.distanceTo(u, x, y) <= slack) && view.peekAt(x, y) === undefined;
       };
       for (const step of [0, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2]) {
         for (let k = 0; k < 12; k++) {
@@ -131,7 +131,7 @@ export async function playTurn(page, touch) {
         }
       }
       return null;
-    }, plan);
+    }, [plan, touch ? 0.46 : 0.05]); // a finger is not exact to the pixel
     if (!spot) { // a player would pick something else here
       await page.click('#cancel');
       await still(page);

@@ -220,6 +220,7 @@ test('the cards stay on the screen, clear of the character and of every panel, w
         Object.assign(battle.active, spot);
         Object.assign(view.units[battle.activeId], spot);
         await new Promise((done) => setTimeout(done, 300));
+        while (view.gliding) await new Promise((done) => setTimeout(done, 30));
         // The cards pass over each other while they are dealt.
         await Promise.all(document.querySelector('#actions').getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
         const problems = [];

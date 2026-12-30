@@ -1,6 +1,6 @@
 # Project T
 
-Cycle 1: a boss-rush battle demo that runs in the browser. Four characters, three battles, one boss.
+A turn-based tactics game that runs in the browser. Four characters, three stages on random maps, gems, a skill tree and a story. A lost run is over, but its EXP makes the next one easier.
 
 ## Builds
 
@@ -22,16 +22,20 @@ All rules and numbers are in `src/data/`, apart from the code:
 | `abilities.json` | Power %, delay %, cost, shape and range of each action, and the gems it needs |
 | `gems.json` | Elements, slots, stat values, Greater gems and how many gems each battle gives |
 | `rules.json` | Turn delay, CP, Ultimate gauge, bubbles, healing between battles |
-| `battles.json` | Arena shape, obstacles, enemies, how much stronger they get and starting places |
+| `encounters.json` | The battles of a run: arenas, enemies, starting places and how much stronger each stage is |
+| `run.json` | Coins, EXP, shop, forge, camps, events and the skill tree |
+| `battles.json` | The three battles of v0.3, kept for the tests |
 
-Distances are in metres. After a change, run `npm run sim` to see how hard the battles are when the AI plays both sides. `npm run sim -- 100 beginner` plays like a beginner instead of perfectly; check both. Both use random gems; add `none` for a run without gems, or `all` to unlock every ability.
+Distances are in metres. After a change, run `bash tools/tune.sh` to see how often automatic players clear each stage.
 
 ## Code
 
 - `src/engine/`: battle rules, gems, movement and enemy AI. Draws nothing.
-- `src/ui/`: drawing, camera, gem screen, panels, mouse, touch and keyboard. The two fonts in `fonts/` are open source (licences beside them) and go inside the built file.
+- `src/run/`: the rules between battles: map, stops, coins, EXP, skill tree and saving.
+- `src/story/`: scenes, endings and their pictures. A `.webp` file in `pictures/` replaces the stand-in with the same name.
+- `src/ui/`: drawing, camera, screens, panels, mouse, touch and keyboard. The two fonts in `fonts/` are open source (licences beside them) and go inside the built file.
 - `test/`: rule tests, automatic battles, and the game played in a real browser. `fixtures/v0.2.0.json` holds the data and results of v0.2.0: with empty slots, today's rules must replay them exactly.
 
-The gem screen has a test tool that unlocks every ability. It is in DEV and Beta builds only.
+The map has a test tool for coins, gems, stages and endings. It is in DEV and Beta builds only.
 
 `npm ci` installs the tools (Node 22 or newer) and `npm test` runs everything. The browser tests use your installed Chrome, or the one named in `CHROME_PATH`.
