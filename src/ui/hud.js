@@ -45,7 +45,6 @@ export class Hud {
   constructor(handlers) {
     this.handlers = handlers;
     this.zoom = true; // the setting in the Controls panel
-    this.side = 1; // 1: the cards fan out to the right of the character, -1: to the left
     $('signs').innerHTML = `<b>Signs on the cards</b><p>${[['single', 'One target'], ['line', 'Line'], ['fan', 'Fan'], ['circle', 'Circle']].map(([k, t]) => `<span>${signHtml(k)}${t}</span>`).join('')}</p><p><span>${signHtml('ATK')}Power, uses ATK</span><span>${signHtml('MAG')}Power, uses MAG</span><span>${signHtml('HP')}HP healed</span></p>`;
     $('lock').addEventListener('click', handlers.toggleLock);
     $('confirm').addEventListener('click', handlers.confirm);
@@ -79,9 +78,8 @@ export class Hud {
     const [w, h] = [innerWidth, innerHeight];
     const phone = w < 700;
     const narrow = !phone && w < 1080; // the hint goes above the party, because it does not fit beside it
-    const stack = w < 1000; // the hand lies below the character, because it does not fit beside them
     this.phone = phone;
-    for (const [name, on] of Object.entries({ phone, narrow, stack, mid: !phone && w < 1250, unzoomed: !this.zoom })) document.body.classList.toggle(name, on);
+    for (const [name, on] of Object.entries({ phone, narrow, mid: !phone && w < 1250, unzoomed: !this.zoom })) document.body.classList.toggle(name, on);
     const party = $('cards').offsetHeight;
     const cards = party + $('cp').offsetHeight + 7;
     const css = { '--cptop': party + (phone ? 12 : 17), '--cardtop': cards + 12, '--partyw': $('cards').offsetWidth + 36, '--cpw': $('cp').offsetWidth + 44 };
@@ -100,17 +98,20 @@ export class Hud {
     const b = phone ? h - cards - 58 : h - cards - (narrow ? 34 : 22);
     const H = Math.max(120, b - t);
     const room = w - left - (phone ? 0 : 14);
-    const gap = 90; // from the middle of the character to the cards
-    const tile = 166;
-    const beside = gap + tile + 18; // what the character and the tiles need
-    const cw = stack ? Math.min(phone ? 92 : 108, (room - 20) / 4) : Math.min(158, (room - beside - gap - 16) / 4.05, H / 2.4);
+    // The character stands in the middle of the whole screen: two cards on each side, and Move, Wait and Whole field in a row
+    // under the feet. Where the cards do not fit beside the turn order, all four lie below the character, as on a phone.
+    const gap = 80; // from the middle of the character to the cards
+    const free = w / 2 - left - gap - 5; // between the turn order and the inner card
+    const split = Math.min(146, free / 2.06, H / 2.6);
+    const stack = phone || split < 88;
+    const cw = stack ? Math.min(phone ? 92 : 108, (room - 20) / 4) : split;
+    document.body.classList.toggle('slim', !phone && cw < 126); // small cards need smaller signs
     const above = H - cw * 1.4 - 58; // above the hand, when it lies below the character
-    const x = beside + Math.max(0, room - beside - gap - 16 - 4.05 * cw) / 2;
-    const near = stack
-      ? { x: left + room / 2, y: t + above * 0.52, scale: Math.max(24, Math.min(phone ? 74 : 100, above / 2.1)) }
-      : { x: left + (this.side > 0 ? x : room - x), y: (t + b) / 2, scale: Math.min(116, H / 3.4) };
-    const hand = phone ? { x: 7, w: w - 14 } : { x: left + (room - Math.min(room, 4.2 * cw)) / 2, w: Math.min(room, 4.2 * cw) };
-    this.place = { w, h, cards, safe, near, cw, gap, tile, stack, hand, bottom: b, turned: phone };
+    const zoom = phone ? 56 : Math.max(62, Math.min(90, H / 6.6, w / 15.5));
+    const near = { x: w / 2, y: stack ? t + above * 0.54 : t + (H - 62) / 2, scale: Math.max(24, Math.min(zoom, above / 2.1)) };
+    const wide = Math.min(room, 4.2 * cw);
+    const hand = phone ? { x: 7, w: w - 14 } : { x: Math.max(left, (w - wide) / 2), w: wide };
+    this.place = { w, h, cards, safe, near, cw, gap, stack, hand, bottom: b, turned: phone };
     return this.place;
   }
 
@@ -434,8 +435,8 @@ export class Hud {
   }
 
   #actionCard(entry, i) {
-    const { near, cw, gap, tile, stack, hand, bottom } = this.place;
-    const { phone, side } = this;
+    const { near, cw, gap, stack, hand, bottom } = this.place;
+    const { phone } = this;
     const b = this.#button(entry, i);
     const key = phone ? '' : `<span class="k" aria-hidden="true">${entry.key ?? i + 1}</span>`;
     const put = (left, top, width, height) => Object.assign(b.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
@@ -443,8 +444,8 @@ export class Hud {
       const a = entry.ability;
       const h = cw * 1.4;
       const n = i - 1.5;
-      const left = stack ? hand.x + (i * (hand.w - cw)) / 3 : side > 0 ? near.x + gap + i * cw * 0.98 : near.x - gap - cw - (3 - i) * cw * 0.98;
-      put(left, (stack ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (stack ? 2 : 7), cw, h);
+      const left = stack ? hand.x + (i * (hand.w - cw)) / 3 : i < 2 ? near.x - gap - cw - (1 - i) * cw * 0.98 : near.x + gap + (i - 2) * cw * 0.98;
+      put(left, (stack ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (stack ? 2 : 6), cw, h);
       b.style.setProperty('--turn', `${n * (stack ? 2.5 : 5)}deg`);
       b.style.setProperty('--cw', `${cw}px`);
       const cost = costOf(a);
@@ -454,11 +455,11 @@ export class Hud {
         ${cost ? `<span class="cost ${cost[1].toLowerCase()} ${short ? 'short' : ''}">${cost.join(' ')}</span>` : ''}${key}</span>`;
       return b;
     }
-    const tw = stack ? (hand.w - 12) / 3 : tile;
+    const tw = stack ? (hand.w - 12) / 3 : 166;
     const th = stack ? 46 : 50;
     b.classList.add('tile');
     if (stack) put(hand.x + (i - 4) * (tw + 6), bottom - th - 2, tw, th);
-    else put(side > 0 ? near.x - gap - 16 - tw : near.x + gap + 16, near.y + (i - 5.5) * (th + 10) + 5, tw, th);
+    else put(near.x + (i - 5.5) * (tw + 8) + 4, near.y + Math.max(cw * 0.7 + 26, near.scale * 1.05 + 18), tw, th);
     b.innerHTML = `<span class="in">${key}<span class="big">${entry.title}</span>${entry.left ? `<small>${entry.left}</small>` : ''}</span>`;
     return b;
   }

@@ -177,6 +177,50 @@ for (const touch of [false, true]) test(`a full run in the game, with real ${tou
   await page.close();
 });
 
+test('a run with the keyboard alone, through a defeat and Retry', { timeout: 300_000 }, async (t) => {
+  const { page, errors } = await openPage(gameUrl);
+  await page.evaluate(() => (projectT.view.speed = 20));
+  await page.click('#start');
+  await ready(page);
+  const seen = { attacks: 0, waits: 0, defeat: 0, between: 0, victory: 0 };
+  for (let turns = 0; turns < 500 && !seen.victory; turns++) {
+    if ((await modeOf(page)) === 'panel') {
+      const panel = await visiblePanel(page);
+      seen[panel]++;
+      if (panel === 'victory') break;
+      await page.focus(panel === 'between' ? '#next' : '#retry');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => projectT.mode !== 'panel');
+      await ready(page);
+      // Walking needs a mouse or a finger. So after the first defeat, the enemies are weak and stand close.
+      if (seen.defeat) await page.evaluate(() => projectT.battle.alive('enemy').forEach((u) => (u.hp = 40)));
+      continue;
+    }
+    const { turn, cards } = await page.evaluate(() => ({ turn: projectT.battle.turns, cards: projectT.battle.active.abilities.map((a) => !projectT.battle.blockedReason(projectT.battle.active, a)) }));
+    let used = false;
+    for (const number of [4, 3, 1, 2]) {
+      if (!cards[number - 1]) continue;
+      await page.keyboard.press(String(number));
+      await still(page);
+      if (await page.isEnabled('#confirm')) {
+        await page.keyboard.press('Enter');
+        used = true;
+        break;
+      }
+      await page.keyboard.press('Escape');
+      await still(page);
+    }
+    if (!used) await page.keyboard.press('5');
+    seen[used ? 'attacks' : 'waits']++;
+    await page.waitForFunction((n) => projectT.battle.turns > n || projectT.mode === 'panel', turn);
+    await ready(page);
+  }
+  t.diagnostic(JSON.stringify(seen));
+  assert.ok(seen.attacks > 5 && seen.victory === 1, JSON.stringify(seen));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('AT2: Defeat shows, and Retry restarts the battle as it began', async () => {
   const { page, errors } = await openPage(gameUrl);
   await page.evaluate(() => (projectT.view.speed = 20));
@@ -362,11 +406,20 @@ test('the cards stay on the screen, clear of the character and of every panel, w
         Object.assign(battle.active, spot);
         Object.assign(view.units[battle.activeId], spot);
         await new Promise((done) => setTimeout(done, 300));
+        // The cards pass over each other while they are dealt.
+        await Promise.all(document.querySelector('#actions').getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
         const problems = [];
         const buttons = [...document.querySelectorAll('#actions button')];
         if (buttons.length < 6) problems.push(`${buttons.length} buttons`);
         const panels = ['#bar', '#queue', '#cards', '#cp', '#top'].map((id) => document.querySelector(id)).filter((e) => e.offsetWidth);
         const face = view.figureBox(battle.active);
+        // The character stands in the middle of the screen: two cards on each side (or all below), and the three words below.
+        const [one, two, three, four, ...words] = buttons.map((e) => e.getBoundingClientRect());
+        const foot = view.toClient(battle.active);
+        if (Math.abs(foot.x - innerWidth / 2) > 1) problems.push(`the character stands at ${foot.x}`);
+        if (innerWidth >= 1000 && !(one.left < two.left && two.right < face.x - face.r && face.x + face.r < three.left && three.left < four.left)) problems.push('not two cards on each side');
+        if (innerWidth < 700 && one.top < foot.y) problems.push('the cards are not below');
+        if (words.some((r) => r.top < foot.y)) problems.push('Move, Wait and Whole field are not under the feet');
         for (const button of buttons) {
           const r = button.getBoundingClientRect();
           const name = button.innerText.replace(/\s+/g, ' ');
@@ -829,7 +882,7 @@ test('a phone held sideways asks to be turned, and the run goes on when it is up
   const message = page.locator('#upright');
   const state = () => page.evaluate(() => {
     const { battle, mode, view } = projectT;
-    return JSON.stringify([mode, battle.index, battle.turns, battle.activeId, battle.units.map((u) => [u.x, u.y, u.hp, u.mp]), view.scale]);
+    return JSON.stringify([mode, battle.index, battle.turns, battle.activeId, battle.units.map((u) => [u.x, u.y, u.hp, u.mp]), Math.round(view.scale * 1e6)]);
   });
   const before = await state();
   assert.equal(await message.isVisible(), false);

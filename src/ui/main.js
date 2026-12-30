@@ -110,7 +110,6 @@ async function advance() {
     await play(battle.nextTurn());
     hud.queue();
     if (battle.active.side === 'hero') {
-      pickSide();
       return enterMove();
     }
     hud.hint(`${battle.active.name}'s turn.`);
@@ -152,15 +151,6 @@ function finish() {
 }
 
 // ---- A hero's turn ----
-
-// The cards fan out away from the nearest enemy, so the ground towards it stays free to click.
-function pickSide() {
-  const u = battle.active;
-  const gap = (v) => Math.hypot(v.x - u.x, v.y - u.y);
-  const nearest = battle.foesOf(u).sort((a, b) => gap(a) - gap(b))[0];
-  hud.side = nearest && nearest.x >= u.x ? -1 : 1;
-  view.layout(hud.layout());
-}
 
 // The start of a turn, and back again after each step: the cards, the whole field, or the ground in reach.
 function enterMove({ walk = false, field = false } = {}) {

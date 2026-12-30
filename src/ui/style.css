@@ -67,7 +67,7 @@ button:disabled{opacity:.45;cursor:default}
 .k{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--card);text-align:center;font:400 17px/28px var(--num)}
 .cards button:not(.tile) .k{position:absolute;left:-9px;top:-9px}
 /* Move, Wait and Whole field are words, not cards. */
-.tile .in{display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:0 4px;color:var(--light);-webkit-text-stroke:5px var(--edge);paint-order:stroke fill;text-shadow:0 1px 3px #0007}.tile .k{flex:none;-webkit-text-stroke:0;background:var(--edge)}.stack .tile .in{justify-content:center}
+.tile .in{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 4px;color:var(--light);-webkit-text-stroke:5px var(--edge);paint-order:stroke fill;text-shadow:0 1px 3px #0007}.tile .k{flex:none;-webkit-text-stroke:0;background:var(--edge)}
 .cards button:not([aria-disabled=true]):is(:hover,:focus-visible){z-index:1}
 .cards button:not([aria-disabled=true],.tile):is(:hover,:focus-visible) .in{transform:translateY(-14px) scale(1.06)}
 .tile .big{font-size:25px}.mid .tile .big{font-size:23px}.tile small{font:400 15px/1 var(--num);white-space:nowrap}.tile.move .in{color:#4ff0dc}
@@ -94,7 +94,6 @@ button:disabled{opacity:.45;cursor:default}
 @keyframes cut{0%,100%{visibility:visible}}@keyframes cuti{0%{clip-path:inset(0 100% 0 0)}35%,65%{clip-path:inset(0)}100%{clip-path:inset(50% 0)}}@keyframes cutb{0%{opacity:0;transform:translate(-80%,-50%) rotate(-8deg)}35%{opacity:1;transform:translate(-50%,-50%) rotate(-8deg)}65%{opacity:1}85%,100%{opacity:0;transform:translate(-44%,-50%) rotate(-8deg)}}
 /* What is chosen, and what to do next. */
 #bar{position:fixed;left:16px;bottom:52px;max-width:min(620px,calc(100% - var(--partyw) - 16px));display:grid;grid-template-columns:auto auto;align-items:center;gap:4px 20px;pointer-events:none}
-#bar.plain:has(#hint:empty){display:none}
 #what{display:flex;align-items:center;gap:9px;font-size:21px;font-weight:800;line-height:1.15}#what:empty{display:none}#what svg{flex:none;width:26px;height:26px}#what small{display:block;font:400 15px var(--num)}
 #hint{margin:0;grid-column:1;font-size:16px;font-weight:800;line-height:1.25}#hint b{margin-right:4px}#hint .stat{color:#ff8a70 !important;vertical-align:-2px;margin:0 3px 0 2px}
 #btns{grid-column:2;grid-row:1/3;display:flex;gap:6px}.plain #btns{display:none}
@@ -160,5 +159,5 @@ button:disabled{opacity:.45;cursor:default}
 #upright p{margin:0;font-size:17px;color:var(--soft)}#upright b{display:block;margin-bottom:6px;font:400 30px var(--num);color:var(--ink)}
 @media(orientation:landscape) and (max-height:450px) and (pointer:coarse){#upright{display:grid}}
 @media(prefers-reduced-motion:reduce){.track i,.gauge .fill,.cards .in{transition:none}.cards.intro .in{animation:none}}
-.stack:not(.phone) .facts{--fs:14px;gap:1px;padding:0}.stack:not(.phone) .facts>span{gap:2px}.stack:not(.phone) .tile .big{font-size:21px}
+.slim .facts{--fs:calc(var(--cw)*.127);gap:1px;padding:0}.slim .facts>span{gap:2px}.slim .tile .big{font-size:21px}
 #foepop.ally h2{color:var(--light)}#foepop.ally .num .stat{color:var(--mint) !important}#foepop.ally .track i{background:var(--mint)}
