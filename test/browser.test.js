@@ -140,7 +140,11 @@ async function playTurn(page, touch) {
       }
       return view.toClient(w);
     }, [point, goal]);
-    if (!touch) return page.mouse.click(p.x, p.y);
+    if (!touch) {
+      // With the mouse already resting on this very pixel, the first press would only switch the target. A hand always moves a little.
+      await page.mouse.move(p.x + 3, p.y + 3);
+      return page.mouse.click(p.x, p.y);
+    }
     for (let i = 0; i < 2; i++) await page.touchscreen.tap(p.x, p.y);
   };
   const choose = (key, selector) => (touch ? page.tap(`#actions ${selector}`) : page.keyboard.press(key));
