@@ -117,7 +117,8 @@ async function playTurn(page, touch) {
     const ability = battle.active.abilities.find((a) => a.id === plan.abilityId);
     const goal = ability && battle.candidates(battle.active, ability).find((u) => Math.hypot(u.x - plan.point.x, u.y - plan.point.y) <= u.r);
     plan.goal = goal?.id;
-    if (plan.path?.length < 0.06) plan.path = null; // already there
+    // Already there, unless those last centimetres bring the target into range.
+    if (plan.path?.length < 0.06 && (!goal || battle.aimPoint(battle.active, ability, goal))) plan.path = null;
     return plan;
   });
   const stuck = [];
@@ -163,7 +164,7 @@ async function playTurn(page, touch) {
         for (let k = 0; k < 12; k++) {
           const at = { x: end.x + step * Math.cos((k * Math.PI) / 6), y: end.y + step * Math.sin((k * Math.PI) / 6) };
           const last = reach.pathTo(at)?.points.at(-1);
-          if (!last || Math.hypot(last.x - at.x, last.y - at.y) > 0.03 || !open(at)) continue;
+          if (!last || Math.hypot(last.x - at.x, last.y - at.y) > 0.03 || Math.hypot(at.x - unit.x, at.y - unit.y) < 0.15 || !open(at)) continue; // shorter walks do not count
           if ([[0, 0], [0.04, 0.04], [-0.04, 0.04], [0.04, -0.04], [-0.04, -0.04]].every((d) => works(d, at))) return at;
         }
       }

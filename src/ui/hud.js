@@ -761,6 +761,7 @@ export class Hud {
     if (name) this.closeStats();
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
     $('overlay').hidden = !name;
+    $('overlay').classList.toggle('table', name === 'gems');
     if (!name) return;
     const p = document.querySelector(`[data-panel="${name}"]`);
     if (details) p.querySelector('.details').textContent = details;
