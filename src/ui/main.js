@@ -111,6 +111,7 @@ async function advance() {
   hideMenu();
   while (!battle.result) {
     await play(battle.nextTurn());
+    if (battle.result) break; // a time bomb can end the battle
     hud.queue();
     if (battle.active.side === 'hero') {
       return enterMove();
@@ -132,7 +133,7 @@ async function enemyTurn() {
     const ability = unit.abilities.find((a) => a.id === plan.abilityId);
     const aim = aimAt(ability, unit, plan.point);
     view.aim = aimPicture(unit, ability, aim);
-    hud.queue(ability.delay);
+    hud.queue(battle.delayOf(ability));
     hud.hint(`${unit.name} uses ${ability.name}.`);
     await view.wait(0.55);
     view.aim = null;
@@ -248,7 +249,7 @@ function choose(id) {
   view.path = touchPoint = null;
   const foes = battle.lockable(battle.active, ability);
   // Some abilities need no aim: they always reach the same units.
-  const fixed = ability.shape === 'party' || ability.range === 0;
+  const fixed = ['party', 'self'].includes(ability.shape) || ability.range === 0;
   aiming = { ability, foes, fixed, from, lock: foes.length > 0 && !fixed, index: 0 };
   looking = false;
   updateAim();
@@ -264,6 +265,8 @@ function aimPicture(unit, ability, aim) {
     shielded, // the aim reaches them, but an obstacle is in the way
     blocked: shielded, // who gets the grey marker
     sight: sightOutline(battle.world, unit),
+    allowed: battle.canUse(unit, ability, aim),
+    landing: ability.dash ? battle.landing(unit, ability, aim) : null,
   };
 }
 
@@ -273,6 +276,10 @@ const healing = () => mode === 'aim' && aiming.ability.target === 'ally';
 // What an ability does to its targets, and whom it looks for.
 function wordsFor(ability) {
   if (isHeal(ability)) return { does: ability.shift ? 'Heals and speeds up' : 'Heals', one: 'hurt ally', many: 'hurt allies' };
+  if (ability.revive) return { does: 'Brings back', one: 'fallen ally', many: 'fallen allies' };
+  if (ability.swap) return { does: 'Trades places with', one: 'ally', many: 'allies' };
+  if (ability.stance) return { does: 'Prepares', one: 'ally', many: 'allies' };
+  if (ability.taunt) return { does: 'Taunts', one: 'enemy', many: 'enemies' };
   if (ability.target === 'ally') return { does: ability.shield ? 'Shields' : ability.guard ? 'Protects' : 'Speeds up', one: 'ally', many: 'allies' };
   return { does: isStrike(ability) ? 'Hits' : 'Slows', one: 'enemy', many: 'enemies' };
 }
@@ -280,9 +287,13 @@ function wordsFor(ability) {
 function aimText(targets) {
   const { ability, foes, blocked, lock } = aiming;
   const { does, one, many } = wordsFor(ability);
+  const use = touch || hud.phone ? 'Tap again to use.' : 'Click to use.';
+  if (ability.shape === 'spot' || (ability.fuse && !targets.length)) {
+    const why = battle.groundProblem(battle.active, ability, aimAt(ability, battle.active, aiming.point));
+    return why ? `${why}. Pick another spot.` : `${ability.blink ? 'Jump here.' : ability.fuse ? 'Nobody is inside yet.' : 'A wall here.'} ${use}`;
+  }
   const no = ability.target === 'ally' ? `No ${one} there.` : `No ${one} inside.`;
   if (targets.length) {
-    const use = touch || hud.phone ? 'Tap again to use.' : 'Click to use.';
     return `${does} ${targets.map((t) => t.name).join(', ')}. ${use}${lock && foes.length > 1 && !hud.phone ? ' Tab: next target.' : ''}`;
   }
   if (foes.length) return `${no} Aim at one.`;
@@ -304,17 +315,17 @@ function updateAim() {
   view.aim = { ...picture, blocked: [...new Set([...aiming.blocked, ...picture.shielded])] };
   const shifts = battle.shiftsOf(ability, targets);
   const moves = JSON.stringify([...shifts]);
-  if (aiming.moves !== moves) hud.queue(ability.delay, shifts);
+  if (aiming.moves !== moves) hud.queue(battle.delayOf(ability), shifts);
   aiming.moves = moves;
-  aiming.shownAs = { lock, canLock: foes.length > 0 && !aiming.fixed, canConfirm: targets.length > 0 };
+  aiming.shownAs = { lock, canLock: foes.length > 0 && !aiming.fixed, canConfirm: battle.canUse(unit, ability, aim, targets) };
   hud.aim(ability, aimText(targets), aiming.shownAs);
   showFoe();
 }
 
 function confirmAim() {
-  if (mode !== 'aim' || !aiming.targets.length) return;
+  if (mode !== 'aim' || !aiming.shownAs.canConfirm) return;
   const shifts = battle.shiftsOf(aiming.ability, aiming.targets);
-  hud.queue(aiming.ability.delay, shifts);
+  hud.queue(battle.delayOf(aiming.ability), shifts);
   const events = battle.act(aiming.ability.id, aiming.point);
   if (!events) return;
   endTurnWith(events);
@@ -359,10 +370,12 @@ const HOVER_SLACK = 0.25; // metres around a body that still count as pressing i
 // While someone walks, the ground right beside a figure is ground.
 function pointAt(e, slack = HOVER_SLACK) {
   if (walking && mode === 'move') slack = 0;
+  // A spot on the ground, whoever's figure is drawn over it.
+  if (mode === 'aim' && aiming.ability.shape === 'spot') return view.toWorld(e.clientX, e.clientY);
   const side = healing() ? 'hero' : 'enemy';
   const hidden = battle.units[view.peekAt(e.clientX, e.clientY, side)];
   if (hidden) return { x: hidden.x, y: hidden.y, foe: hidden };
-  const near = battle.alive(side)
+  const near = (mode === 'aim' && aiming.ability.revive ? aiming.foes : battle.alive(side))
     .map((foe) => {
       const drawn = view.isDrawnAt(foe, e.clientX, e.clientY);
       return { foe, drawn, gap: drawn ? 0 : Math.max(0, view.distanceTo(foe, e.clientX, e.clientY)) };
