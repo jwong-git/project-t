@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Project T</title>
-<meta name="claude:search" content="Project T is a turn-based tactics battle demo played in the browser. The player leads four characters through three battles against groups of enemies and a boss, moving freely around obstacles and aiming attacks, magic, skills and Ultimates. It looks like a board game: cardboard figures on a printed board on a wooden table, with a hand of action cards around the character in turn.">
+<meta name="claude:search" content="Project T is a turn-based tactics roguelite played in the browser. The player leads four characters over random maps through three stages of battles, shops, forges, camps and events, and grows a skill tree between runs. It looks like a board game: cardboard figures on a printed board on a wooden table, with a hand of action cards around the character in turn.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>/*STYLE*/</style></head>
 <body>
@@ -23,29 +23,15 @@
 <div id="upright" role="status"><p><b>Turn your phone upright</b>The battlefield does not fit sideways. Your battle is kept.</p></div>
 
 <div id="overlay">
-  <section class="panel" data-panel="start" hidden>
-    <h1>Project T</h1>
-    <p>Lead four characters through three battles. The boss waits in the last one.</p>
-    <button type="button" id="start">Start battle</button>
-    <ul class="how">
-      <li><b>Move</b> Pick Move, then click the ground. You can still act after it.</li>
-      <li><b>Act</b> Pick a card, then click a target. An attack ends the turn.</li>
-      <li><b>Plan</b> The queue shows who acts next. Slow actions push you back.</li>
-      <li><b>Gems</b> Place them before each battle. They unlock abilities and raise stats.</li>
-      <li><b>Collect</b> Walk over bubbles for HP, MP or a damage boost. Shouta can also heal.</li>
-    </ul>
-    <p class="ver" id="version"></p>
-  </section>
+  <section class="panel" data-panel="run" id="run" aria-label="Project T" hidden></section>
   <section class="panel" data-panel="gems" id="gems" aria-labelledby="gemtitle" hidden></section>
-  <section class="panel" data-panel="between" hidden><h1>Battle won</h1><p class="details"></p><button type="button" id="next">Place gems</button></section>
-  <section class="panel" data-panel="victory" hidden><h1>Victory</h1><p class="details"></p><button type="button" id="again">Play again</button></section>
-  <section class="panel" data-panel="defeat" hidden><h1>Defeat</h1><p class="details"></p><button type="button" id="retry">Retry battle</button></section>
   <section class="panel" data-panel="help" hidden><h1>Controls</h1>
     <div class="set"><span id="zoomname"><b>Camera zoom</b>Off keeps the whole field in view.</span><button type="button" id="zoom" role="switch" aria-checked="true" aria-labelledby="zoomname">On</button></div>
     <div id="signs"></div>
     <dl><dt>M</dt><dd>Move, then click the ground to walk</dd><dt>1 to 4</dt><dd>Attack, Magic, Skill, Ultimate</dd><dt>1 to 8</dt><dd>In an open hand: that card. Left and right turn the page</dd><dt>5</dt><dd>Wait and end the turn</dd><dt>6</dt><dd>Whole field, and back</dd><dt>Click or Enter</dt><dd>Use the chosen action</dd><dt>Tab</dt><dd>Next target</dd><dt>Q</dt><dd>Switch lock-on and free aim</dd><dt>Esc or right-click</dt><dd>Cancel the action</dd></dl>
-    <button type="button" id="closehelp">Back to battle</button></section>
-  <section class="panel" data-panel="error" hidden><h1>The game hit an error</h1><p>Please copy this text and send it with your feedback.</p><pre class="details"></pre><button type="button" id="recover">Restart this battle</button></section>
+    <div class="set"><span><b>Progress</b>Deletes your run, skill tree and story on this device.</span><button type="button" id="reset">Reset</button></div>
+    <button type="button" id="closehelp">Back to battle</button> <button type="button" id="leave" class="quiet">Main menu<small>This battle starts again when you continue</small></button></section>
+  <section class="panel" data-panel="error" hidden><h1>The game hit an error</h1><p>Please copy this text and send it with your feedback.</p><pre class="details"></pre><button type="button" id="recover">Main menu</button></section>
 </div>
 <script>/*SCRIPT*/</script>
 </body></html>

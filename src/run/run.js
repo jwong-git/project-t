@@ -52,6 +52,12 @@ export class Run {
     return levels.map((level) => addToBag(party, makeGem(this.data, el ?? rng.pick(Object.keys(this.data.gems.elements)), level, rng)));
   }
 
+  // Random gems, for the test tool.
+  gift(n) {
+    const { party } = this.state;
+    return this.#give(Array(n).fill(1), this.#rng('gift', party.nextGem));
+  }
+
   #perk(key) {
     return this.perks.reduce((sum, u) => sum + (u[key] ?? 0), 0);
   }
@@ -146,11 +152,15 @@ export class Run {
 
   #nextStage() {
     const s = this.state;
-    if (s.stage === STAGES) {
-      s.over = 'won';
-      return;
-    }
-    s.stage++;
+    if (s.stage === STAGES) s.over = 'won';
+    else this.jump(s.stage + 1);
+  }
+
+  // To the start of a stage.
+  jump(stage) {
+    const s = this.state;
+    s.stage = stage;
+    s.stop = null;
     s.road = [];
     s.map = makeMap(s.stage, createRng(mix(s.seed, 'map', s.stage)).next);
   }

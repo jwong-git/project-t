@@ -1,20 +1,20 @@
-// Game flow and input: start screen, three battles, victory or defeat.
+// A battle on the screen: turns, aiming, and input by mouse, touch and keyboard. What happens around battles is in flow.js.
 import { data } from '../data/index.js';
 import { planTurn } from '../engine/ai.js';
-import { Battle, createParty, isHeal, isStrike, restParty } from '../engine/battle.js';
+import { Battle, createParty, isHeal, isStrike } from '../engine/battle.js';
 import { sightOutline } from '../engine/geometry.js';
 import { CELL } from '../engine/pathing.js';
-import { giveGems } from '../engine/gems.js';
 import { createRng } from '../engine/rng.js';
 import { aimAt } from '../engine/shapes.js';
-import { GemScreen } from './gemscreen.js';
+import { Flow } from './flow.js';
 import { Hud, KIND } from './hud.js';
 import { View } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 const view = new View($('field'));
 let battle;
-let partyAtStart; // the party as it entered this battle, for Retry
+let where; // what is said about this battle: { stage, kind }
+let fighting = false; // false: the battle on the field is only a picture behind the menu, or was left
 let mode = 'panel'; // panel | busy | move | aim
 let reach = null;
 let aiming = null; // { ability, lock, foes, index }
@@ -82,20 +82,20 @@ addEventListener('unhandledrejection', (e) => showError(e.reason));
 
 // ---- Flow ----
 
-function setUpBattle(index, party) {
-  partyAtStart = structuredClone(party);
-  const seed = Math.floor(Math.random() * 2 ** 32);
-  battle = new Battle(data, index, structuredClone(party), createRng(seed));
+function setUpBattle(next, about) {
+  battle = next;
+  where = about;
   view.setBattle(battle);
-  hud.setBattle(battle, data.battles.length);
+  hud.setBattle(battle, about);
   hud.menu(false);
   layout();
 }
 
-const startBattle = guard(async (index, party) => {
+const startBattle = guard(async (next, about) => {
   hud.panel(null);
   mode = 'busy';
-  setUpBattle(index, party);
+  setUpBattle(next, about);
+  fighting = true;
   await advance();
 });
 
@@ -103,6 +103,10 @@ const play = (events) => view.play(events, (e) => hud.apply(e));
 
 // Runs enemy turns until a hero can act or the battle is over.
 async function advance() {
+  // A battle that the player has left ends here, whatever was still moving.
+  const mine = battle;
+  const left = () => !fighting || battle !== mine;
+  if (left()) return;
   mode = 'busy';
   showFoe();
   reach = aiming = touchPoint = null;
@@ -111,6 +115,7 @@ async function advance() {
   hideMenu();
   while (!battle.result) {
     await play(battle.nextTurn());
+    if (left()) return;
     if (battle.result) break; // a time bomb can end the battle
     hud.queue();
     if (battle.active.side === 'hero') {
@@ -119,15 +124,19 @@ async function advance() {
     hud.hint(`${battle.active.name}'s turn.`);
     await view.look(null);
     await view.wait(0.35);
-    await enemyTurn();
+    if (left()) return;
+    await enemyTurn(left);
+    if (left()) return;
   }
   await view.wait(0.7);
-  finish();
+  if (left()) return;
+  await finish();
 }
 
-async function enemyTurn() {
+async function enemyTurn(left) {
   const plan = planTurn(battle);
   if (plan.path) await play(battle.move(plan.path));
+  if (left()) return;
   if (plan.abilityId) {
     const unit = battle.active;
     const ability = unit.abilities.find((a) => a.id === plan.abilityId);
@@ -136,6 +145,7 @@ async function enemyTurn() {
     hud.queue(battle.delayOf(ability));
     hud.hint(`${unit.name} uses ${ability.name}.`);
     await view.wait(0.55);
+    if (left()) return;
     view.aim = null;
     const events = battle.act(plan.abilityId, plan.point);
     if (events) return play(events);
@@ -143,15 +153,22 @@ async function enemyTurn() {
   return play(battle.wait());
 }
 
-function finish() {
+async function finish() {
   mode = 'panel';
+  fighting = false;
   hud.hint('');
-  if (battle.result === 'lose') hud.panel('defeat', `All four characters are down in battle ${battle.index + 1} of ${data.battles.length}.`);
-  else if (battle.index + 1 === data.battles.length) hud.panel('victory', 'You cleared all three battles.');
-  else {
-    const boss = battle.index + 2 === data.battles.length;
-    hud.panel('between', `Everyone heals ${data.rules.betweenBattles.healPercent}% HP, and fallen characters return. ${data.rules.ult.carriesOver ? 'MP, CP and the Ultimate gauge' : 'MP and CP'} carry over. ${boss ? 'The boss is next.' : ''}`);
-  }
+  await flow.ended(battle);
+}
+
+// Back to the main menu in the middle of a battle. The saved run opens this battle again from its start.
+function leaveBattle() {
+  fighting = false;
+  mode = 'panel';
+  view.aim = view.path = null;
+  view.setReach(null);
+  hideMenu();
+  hud.hint('');
+  flow.menu();
 }
 
 // ---- A hero's turn ----
@@ -207,7 +224,9 @@ const doMove = guard(async (path) => {
   view.setReach(null);
   hideMenu();
   hud.hint('');
+  const mine = battle;
   await play(battle.move(path));
+  if (!fighting || battle !== mine) return;
   // After a walk the cards come back.
   enterMove();
 });
@@ -356,8 +375,12 @@ function cancel() {
 
 function toggleHelp() {
   // Only Controls opens and closes this way. Result screens stay until their button is used.
-  if (hud.openPanel === 'help') hud.panel(null);
+  if (hud.openPanel === 'help') fighting ? hud.panel(null) : flow.menu();
   else if (!hud.openPanel) hud.panel('help');
+  $('leave').hidden = !fighting;
+  $('closehelp').textContent = fighting ? 'Back to battle' : 'Back';
+  sure = false;
+  $('reset').textContent = 'Reset';
 }
 
 // ---- Mouse, touch, keyboard ----
@@ -567,33 +590,34 @@ addEventListener('keydown', (e) => {
 
 // ---- Panels ----
 
-// Before each battle the player places gems. The party changes in place there.
-const gemScreen = new GemScreen($('gems'), data, { fight: (index, party) => startBattle(index, party) });
-function prepare(index, party, { fresh = true } = {}) {
-  mode = 'panel';
-  const rng = createRng(Math.floor(Math.random() * 2 ** 32));
-  const found = fresh ? giveGems(data, party, index, rng) : [];
-  gemScreen.open(index, party, found, rng);
-  hud.panel('gems');
-  gemScreen.focus();
-}
-const newRun = () => prepare(0, createParty(data));
-
-$('start').addEventListener('click', newRun);
-$('next').addEventListener('click', () => prepare(battle.index + 1, restParty(battle.exportParty(), data)));
-$('retry').addEventListener('click', () => prepare(battle.index, structuredClone(partyAtStart), { fresh: false }));
-$('again').addEventListener('click', newRun);
+const flow = new Flow(data, {
+  battle: startBattle,
+  guard,
+  panel: (name) => {
+    if (name === 'help') return hud.panel(null), toggleHelp();
+    if (name) mode = 'panel';
+    hud.panel(name);
+  },
+});
+$('leave').addEventListener('click', leaveBattle);
+// Asks twice, because nothing brings the progress back.
+let sure = false;
+$('reset').addEventListener('click', () => {
+  if (sure) return flow.reset();
+  sure = true;
+  $('reset').textContent = 'Really delete all?';
+});
 $('closehelp').addEventListener('click', toggleHelp);
 $('zoom').addEventListener('click', () => {
   hud.setZoom(!hud.zoom);
   layout();
   if (mode === 'move') enterMove();
 });
-$('recover').addEventListener('click', () => startBattle(battle.index, partyAtStart));
-$('version').textContent = __VERSION__;
+$('recover').addEventListener('click', () => leaveBattle());
 
-setUpBattle(0, createParty(data));
-hud.panel('start');
+// Behind the menu lies a battlefield.
+setUpBattle(new Battle(data, 0, createParty(data), createRng(1)), { stage: 1, kind: 'Battle' });
+flow.menu();
 
 // Handles for the automatic browser tests; not included in a Release build.
 if (__CHANNEL__ !== 'release') {
@@ -601,14 +625,16 @@ if (__CHANNEL__ !== 'release') {
     view,
     data,
     hud,
-    startBattle,
-    get party() { return gemScreen.party; },
-    // Replaces the bag on the gem screen: [element, level] for each gem, all with ATK +5.
+    flow,
+    // Straight into a battle: the number of an older battle or an encounter, without a run around it.
+    startBattle: (at, party = createParty(data), seed = 1) => startBattle(new Battle(data, at, party, createRng(seed)), { stage: 1, kind: 'Battle' }),
+    // Replaces the bag of the run: [element, level] for each gem, all with ATK +5.
     setBag(list) {
-      gemScreen.party.bag = list.map(([el, level], i) => ({ id: 1000 + i, el, level, greater: false, stats: [{ stat: 'ATK', v: 5, percent: false }] }));
-      gemScreen.party.nextGem = 2000;
-      gemScreen.open(gemScreen.index, gemScreen.party, [], gemScreen.rng);
+      const { party } = flow.run.state;
+      party.bag = list.map(([el, level], i) => ({ id: 1000 + i, el, level, greater: false, stats: [{ stat: 'ATK', v: 5, percent: false }] }));
+      party.nextGem = 2000;
     },
+    get party() { return flow.run?.state.party; },
     createParty: () => createParty(data),
     planTurn: () => planTurn(battle),
     get battle() { return battle; },

@@ -72,11 +72,11 @@ export class Hud {
     addEventListener('pointermove', (e) => (this.mouse = { x: e.clientX, y: e.clientY }));
   }
 
-  setBattle(battle, total) {
+  setBattle(battle, { stage, kind }) {
     this.battle = battle;
     this.pinned = this.peeked = null;
-    $('battle').textContent = `${battle.index + 1}/${total}`;
-    $('battle').title = `Battle ${battle.index + 1} of ${total}`;
+    $('battle').textContent = `${stage}/3`;
+    $('battle').title = `Stage ${stage} of 3, ${kind.toLowerCase()}`;
     $('battle').setAttribute('aria-label', $('battle').title);
     this.rows = new Map();
     $('queue').replaceChildren();
@@ -783,10 +783,10 @@ export class Hud {
     if (name) this.closeStats();
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
     $('overlay').hidden = !name;
-    $('overlay').classList.toggle('table', name === 'gems');
+    $('overlay').classList.toggle('table', name === 'gems' || name === 'run');
     if (!name) return;
     const p = document.querySelector(`[data-panel="${name}"]`);
     if (details) p.querySelector('.details').textContent = details;
-    p.querySelector('button:not(#zoom)')?.focus({ preventScroll: true });
+    p.querySelector(name === 'help' ? '#closehelp' : 'button')?.focus({ preventScroll: true });
   }
 }
