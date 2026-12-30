@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { buildGame } from '../tools/build.mjs';
-import { modeOf, playTurn, ready, skipStory, visiblePanel } from './player.js';
+import { clickAt, modeOf, playTurn, ready, skipStory, startWalk, visiblePanel } from './player.js';
 
 let browser;
 let gameUrl;
@@ -53,6 +53,9 @@ for (const touch of [false, true]) test(`a whole run by ${touch ? 'touch on a ph
   const { page, errors } = await openPage(touch ? PHONE : {});
   assert.equal(await screen(page), 'menu');
   await press(page, touch, '[data-do="new"]');
+  await skipStory(page);
+  assert.match(await page.textContent('.dialog'), /How a run works/);
+  await press(page, touch, '.dialog [data-do="ask-no"]');
   const seen = {};
   const stuck = [];
   let turns = 0;
@@ -82,7 +85,9 @@ for (const touch of [false, true]) test(`a whole run by ${touch ? 'touch on a ph
     if (now === 'end') break;
     if (now === 'map') {
       if (!unlocked) {
+        await press(page, touch, '[data-ask="tools"]');
         await press(page, touch, '[data-t="unlock"]');
+        await press(page, touch, '.dialog [data-do="ask-no"]');
         unlocked = true;
       }
       const kind = await page.evaluate(() => {
@@ -112,7 +117,8 @@ for (const touch of [false, true]) test(`a whole run by ${touch ? 'touch on a ph
   assert.equal(progress.wins, 1);
   assert.ok(progress.points > 5, `${progress.points} points`);
   await press(page, touch, '[data-do="tree"]');
-  await press(page, touch, '.skill:not(:disabled)');
+  await press(page, touch, '.node.can');
+  await press(page, touch, '[data-do="learn"]');
   assert.equal((await saved(page)).progress.tree.length, 1);
   assert.deepEqual(errors, []);
   await page.close();
@@ -123,6 +129,8 @@ test('with the keyboard alone: new run, a battle, a defeat, and what the run gav
   await page.keyboard.press('Enter');
   await skipStory(page);
   assert.equal(await screen(page), 'map');
+  await page.keyboard.press('Enter'); // closes "How a run works"
+  assert.equal(await page.locator('.dialog').count(), 0);
   await page.keyboard.press('Enter');
   await skipStory(page);
   await ready(page);
@@ -134,7 +142,7 @@ test('with the keyboard alone: new run, a battle, a defeat, and what the run gav
   assert.equal((await saved(page)).run, null, 'the run is over as soon as the battle is');
   await skipStory(page);
   assert.equal(await screen(page), 'end');
-  assert.match(await page.textContent('#run'), /Run over.*\+15 EXP.*\+1 skill point.*Next milestone in 12 points/s);
+  assert.match(await page.textContent('#run'), /Run over.*Least for a run.*EXP\s*15.*\+1 skill point.*Next upgrade.*Milestone, 10 more upgrades/s);
   assert.equal(await page.locator('text=Retry').count(), 0);
   await page.keyboard.press('Enter');
   assert.equal(await screen(page), 'tree');
@@ -161,23 +169,46 @@ test('closing and opening the game goes on at the same place: battle, map, shop,
   await page.click('.stop.can');
   await skipStory(page);
   await ready(page);
-  const look = () => page.evaluate(() => projectT.battle.units.map((u) => [u.key, u.x, u.y, u.hp, u.mp]));
+  const look = () => page.evaluate(() => {
+    const { battle: b } = projectT;
+    return JSON.stringify([b.active.id, b.time, b.turns, b.cp, b.units, b.result]);
+  });
   const began = await look();
-  await page.keyboard.press('5');
-  await ready(page);
   await go();
   await ready(page);
-  assert.deepEqual(await look(), began, 'the battle starts again as it was');
+  assert.equal(await look(), began, 'nothing was done yet');
+  // After whole turns, with enemies in between.
+  for (let i = 0; i < 3; i++) await playTurn(page, false);
+  const later = await look();
+  assert.notEqual(later, began);
+  await go();
+  await ready(page);
+  assert.equal(await look(), later, 'the same turn, HP, MP and places');
   assert.equal(await visiblePanel(page), null);
+  // After a walk, before the attack.
+  await startWalk(page);
+  const goal = await page.evaluate(() => {
+    const { battle, view } = projectT;
+    const { active: u } = battle;
+    const reach = battle.reach();
+    return reach.cells.filter((c) => { const { x, y } = view.toClient(c); return Math.hypot(c.x - u.x, c.y - u.y) > 0.7 && view.peekAt(x, y) === undefined && !battle.alive('enemy').some((e) => view.isDrawnAt(e, x, y)); })[0];
+  });
+  await clickAt(page, goal);
+  await page.waitForFunction(() => projectT.battle.active.moved);
+  await ready(page);
+  const walked = await look();
+  await go();
+  await ready(page);
+  assert.equal(await look(), walked, 'a walk is not taken back');
   // From Controls back to the main menu, and on again.
   await page.keyboard.press('h');
   await page.click('#leave');
   assert.equal(await screen(page), 'menu');
   await page.click('[data-do="continue"]');
   await ready(page);
-  assert.deepEqual(await look(), began);
+  assert.equal(await look(), walked);
 
-  for (const stop of [{ kind: 'shop' }, { kind: 'forge', uses: 1, closed: false }, { kind: 'camp', rested: true }]) {
+  for (const stop of [{ kind: 'shop' }, { kind: 'forge', uses: 1, closed: false }]) {
     await standAt(page, stop);
     await page.click('[data-do="continue"]');
     assert.equal(await screen(page), stop.kind);
@@ -185,12 +216,26 @@ test('closing and opening the game goes on at the same place: battle, map, shop,
     await go();
     assert.equal(await screen(page), stop.kind);
     assert.deepEqual((await saved(page)).run, before.run);
-    if (stop.kind === 'camp') continue;
+    if (stop.kind === 'shop') await page.click('[data-do="fuse"]');
     await page.click('[data-do="gems"]');
     assert.equal(await visiblePanel(page), 'gems');
     await page.click('#fight');
     assert.equal(await screen(page), stop.kind, 'from the gems back to where the player was');
   }
+  // A camp gives its rest once, however often the page is closed.
+  await standAt(page, { kind: 'camp' });
+  await page.evaluate(() => {
+    const { flow } = projectT;
+    flow.run.state.party.heroes[0].hp = 10;
+    flow.save.write({ run: flow.run.save() });
+  });
+  await go();
+  await skipStory(page);
+  assert.equal(await screen(page), 'map');
+  const rested = await saved(page);
+  assert.ok(rested.run.party.heroes[0].hp > 100);
+  await go();
+  assert.deepEqual((await saved(page)).run, rested.run);
   await standAt(page, { kind: 'event', event: 'candy' });
   await page.click('[data-do="continue"]');
   await skipStory(page);
@@ -217,10 +262,10 @@ test('forge and shop on the screen: the chance shows before the press, and the p
   });
   await standAt(page, { kind: 'forge', uses: 3, closed: false });
   await page.click('[data-do="continue"]');
-  assert.match(await page.textContent('.risk'), /30%/);
+  assert.match(await page.textContent('.chance'), /30%/);
   await page.click('.bag .gem >> nth=0');
-  await page.click('.bag .gem >> nth=1');
-  assert.match(await page.textContent('#run .tray'), /gem 2 is lost/);
+  await page.click('.bag .gem >> nth=0');
+  assert.match(await page.textContent('.bench [data-k="1"]'), /Lost if it breaks/);
   const order = () => page.evaluate(() => projectT.flow.screens.picked);
   const was = await order();
   await page.click('[data-do="swap"]');
@@ -248,7 +293,7 @@ test('a new run over a saved one and deleting all progress both ask first', asyn
     flow.menu();
   });
   await page.click('[data-ask="fresh"]');
-  assert.match(await page.textContent('.ask'), /Your saved run ends/);
+  assert.match(await page.textContent('.dialog .ask'), /Your saved run ends/);
   await page.click('[data-do="ask-no"]');
   assert.ok((await saved(page)).run);
   await page.click('[data-do="settings"]');
@@ -270,7 +315,7 @@ test('without storage the game still works and says so', async () => {
   const page = await browser.newPage();
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
   await page.goto(gameUrl);
-  assert.match(await page.textContent('#run .ver'), /does not allow saving/);
+  assert.match(await page.textContent('#run .fine'), /does not allow saving/);
   await page.click('[data-do="new"]');
   await skipStory(page);
   assert.equal(await screen(page), 'map');
@@ -283,7 +328,7 @@ test('every screen fits: nothing wider than the window, and every button can be 
     const fits = async (name) => {
       const out = await page.evaluate(() => {
         const box = document.querySelector('#overlay');
-        const wide = [...document.querySelectorAll('.panel:not([hidden]) button, .panel:not([hidden]) p')].filter((b) => b.offsetParent && !b.closest('.bag, .scene') && (b.getBoundingClientRect().right > innerWidth + 1 || b.getBoundingClientRect().left < -1 || b.scrollWidth > b.clientWidth + 3)).map((b) => b.textContent.trim().slice(0, 40));
+        const wide = [...document.querySelectorAll('.panel:not([hidden]) button, .panel:not([hidden]) p')].filter((b) => b.offsetParent && !b.closest('.bag, .scene, .stop, .card, .node') && (b.getBoundingClientRect().right > innerWidth + 1 || b.getBoundingClientRect().left < -1 || b.scrollWidth > b.clientWidth + 3)).map((b) => b.textContent.trim().slice(0, 40));
         return { over: box.scrollWidth - innerWidth, wide };
       });
       assert.ok(out.over <= 0 && !out.wide.length, `${viewport.width}: ${name} ${JSON.stringify(out)}`);
@@ -298,17 +343,24 @@ test('every screen fits: nothing wider than the window, and every button can be 
     await page.click('[data-do="continue"]');
     assert.equal(await screen(page), 'map');
     await fits('map');
-    for (const stop of [{ kind: 'shop' }, { kind: 'forge', uses: 2, closed: false }, { kind: 'camp', rested: true }]) {
+    for (const name of ['pause', 'tools']) {
+      await page.click(`[data-ask="${name}"]`);
+      await fits(name);
+      await page.keyboard.press('Escape');
+    }
+    for (const stop of [{ kind: 'shop' }, { kind: 'forge', uses: 2, closed: false }]) {
       await standAt(page, stop);
       await page.click('[data-do="continue"]');
-      if (stop.kind !== 'camp') await page.click('.bag .gem');
       await fits(stop.kind);
+      if (stop.kind === 'shop') await page.click('[data-do="fuse"]');
+      await page.click('.bag .gem:not(:disabled)');
+      await fits(`${stop.kind}, a gem picked`);
     }
     await page.evaluate(() => projectT.flow.menu());
     await page.click('[data-do="tree"]');
     await fits('tree');
     await page.click('[data-do="tree-back"]');
-    await page.click('[data-do="comics"]');
+    await page.click('[data-ask="comics"]');
     await fits('comics');
     assert.deepEqual(errors, []);
     await page.close();
@@ -319,9 +371,136 @@ test('the test tool is not in a Release build', async () => {
   const { page, errors } = await openPage({}, pathToFileURL(await buildGame('release')).href);
   await page.click('[data-do="new"]');
   await skipStory(page);
+  await page.click('.dialog [data-do="ask-no"]');
   await page.waitForSelector('.stop.can');
-  assert.equal(await page.locator('.testtool, [data-do="test"]').count(), 0);
+  assert.equal(await page.locator('[data-ask="tools"], [data-do="test"]').count(), 0);
   assert.equal(await page.evaluate(() => typeof projectT), 'undefined');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('closing the page during an enemy turn or after the last one fell changes nothing', { timeout: 200_000 }, async () => {
+  const { page, errors } = await openPage();
+  await page.evaluate(() => projectT.flow.begin(5));
+  const go = async () => {
+    await page.reload();
+    await page.evaluate(() => (projectT.view.speed = 20));
+    if (await page.locator('[data-do="continue"]').count()) await page.click('[data-do="continue"]');
+  };
+  await go();
+  await page.click('.stop.can');
+  await skipStory(page);
+  await ready(page);
+  // The log is cut after the hero's action, so the enemies have to come to the same turns once more.
+  const log = () => page.evaluate(() => JSON.stringify(projectT.battle.log));
+  await page.keyboard.press('5');
+  await go();
+  await ready(page);
+  const first = await log();
+  await go();
+  await ready(page);
+  assert.equal(await log(), first);
+  // Everybody down to 1 HP: the run is lost, and its EXP is paid once.
+  await page.evaluate(() => projectT.battle.alive('hero').forEach((u) => (u.hp = 1)));
+  for (let i = 0; i < 60 && (await modeOf(page)) !== 'panel'; i++) {
+    await page.keyboard.press('5');
+    await ready(page);
+  }
+  const { progress, run } = await saved(page);
+  assert.equal(run, null);
+  assert.deepEqual([progress.points, progress.runs], [1, 1]);
+  await go();
+  assert.equal(await screen(page), 'menu');
+  assert.deepEqual([(await saved(page)).progress.points, (await saved(page)).progress.runs], [1, 1]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('an ending is chosen once: opening the page again plays the same one, and pays nothing more', { timeout: 100_000 }, async () => {
+  const { page, errors } = await openPage();
+  await page.evaluate(() => {
+    const { flow } = projectT;
+    flow.save.write({ progress: { ...flow.save.progress, wins: 1, runs: 1, story: { ...flow.save.progress.story, wins: 1 } } });
+  });
+  await page.reload();
+  await page.evaluate(() => projectT.flow.begin(5));
+  await page.evaluate(() => {
+    const { flow } = projectT;
+    flow.run.state.over = 'won';
+    flow.save.write({ run: flow.run.save() });
+  });
+  await page.reload();
+  await page.click('[data-do="continue"]');
+  await skipStory(page);
+  assert.equal(await page.locator('.st-choices button').count(), 2);
+  const paid = (await saved(page)).progress.points;
+  await page.click('.st-choices button >> nth=0');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('project-t')).run?.ending);
+  const { id } = (await saved(page)).run.ending;
+  await page.reload();
+  await page.click('[data-do="continue"]');
+  await skipStory(page);
+  assert.equal(await page.locator('.st-choices button').count(), 0, 'no second choice');
+  assert.equal(await screen(page), 'end');
+  const { progress, run } = await saved(page);
+  assert.equal(run, null);
+  assert.equal(progress.story.last, id);
+  assert.equal(progress.points, paid);
+  assert.equal(progress.wins, 2);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('two windows: the one that was left behind opens the newer save and never writes over it', async () => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const [old, fresh] = [await context.newPage(), await context.newPage()];
+  await old.goto(gameUrl);
+  await old.evaluate(() => projectT.flow.begin(5));
+  await fresh.goto(gameUrl);
+  await fresh.evaluate(() => {
+    const { flow } = projectT;
+    flow.run.state.coins = 77;
+    flow.save.write({ run: flow.run.save() });
+  });
+  await Promise.all([old.waitForNavigation(), old.evaluate(() => void projectT.flow.save.write({ run: null }))]);
+  assert.equal((await saved(old)).run.coins, 77);
+  await old.click('[data-do="continue"]');
+  assert.equal(await old.textContent('.coins b'), '77');
+  await context.close();
+});
+
+test('a damaged run does not stop the game: the skill points stay, and a new run can start', async () => {
+  const { page, errors } = await openPage();
+  await page.evaluate(() => {
+    const { flow } = projectT;
+    flow.save.write({ progress: { ...flow.save.progress, points: 4 } });
+    flow.begin(5);
+  });
+  const whole = await saved(page);
+  for (const harm of [(r) => { r.party.heroes[0].key = 'nobody'; }, (r) => { delete r.map; }, (r) => { r.party.bag = [{ el: 'X' }]; }, (r) => { r.stop = { kind: 'battle', encounter: 'none', seed: 1 }; }]) {
+    const all = structuredClone(whole);
+    harm(all.run);
+    await page.evaluate((x) => localStorage.setItem('project-t', JSON.stringify(x)), all);
+    await page.reload();
+    assert.equal(await screen(page), 'menu');
+    assert.equal(await page.locator('[data-do="new"]').count(), 1, String(harm));
+    assert.equal((await saved(page)).progress.points, 4);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a gem placed on the gem screen is saved at once', async () => {
+  const { page, errors } = await openPage();
+  await page.evaluate(() => projectT.flow.begin(5));
+  await page.reload();
+  await page.click('[data-do="continue"]');
+  await page.click('[data-do="gems"]');
+  await page.click('#gems [data-do="gem"]');
+  await page.click('#gems [data-do="slot"]');
+  const { run } = await saved(page);
+  assert.equal(run.party.bag.length, 4);
+  assert.equal(run.party.heroes.flatMap((h) => h.slots).filter(Boolean).length, 1);
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -1,6 +1,7 @@
 // A battle on the screen: turns, aiming, and input by mouse, touch and keyboard. What happens around battles is in flow.js.
 import { data } from '../data/index.js';
 import { planTurn } from '../engine/ai.js';
+import { step } from '../engine/replay.js';
 import { Battle, createParty, isHeal, isStrike } from '../engine/battle.js';
 import { sightOutline } from '../engine/geometry.js';
 import { CELL } from '../engine/pathing.js';
@@ -96,9 +97,12 @@ const startBattle = guard(async (next, about) => {
   mode = 'busy';
   setUpBattle(next, about);
   fighting = true;
-  await advance();
+  // A battle that was opened again may stand in the middle of a hero's turn, after a walk.
+  if (!battle.result && battle.log?.at(-1)[0] === 'move') enterMove();
+  else await advance();
 });
 
+const spot = ({ x, y }) => ({ x, y });
 const play = (events) => view.play(events, (e) => hud.apply(e));
 
 // Runs enemy turns until a hero can act or the battle is over.
@@ -114,7 +118,7 @@ async function advance() {
   view.aim = view.path = null;
   hideMenu();
   while (!battle.result) {
-    await play(battle.nextTurn());
+    await play(step(battle, 'nextTurn'));
     if (left()) return;
     if (battle.result) break; // a time bomb can end the battle
     hud.queue();
@@ -135,7 +139,7 @@ async function advance() {
 
 async function enemyTurn(left) {
   const plan = planTurn(battle);
-  if (plan.path) await play(battle.move(plan.path));
+  if (plan.path) await play(step(battle, 'move', plan.path));
   if (left()) return;
   if (plan.abilityId) {
     const unit = battle.active;
@@ -147,10 +151,10 @@ async function enemyTurn(left) {
     await view.wait(0.55);
     if (left()) return;
     view.aim = null;
-    const events = battle.act(plan.abilityId, plan.point);
+    const events = step(battle, 'act', plan.abilityId, spot(plan.point));
     if (events) return play(events);
   }
-  return play(battle.wait());
+  return play(step(battle, 'wait'));
 }
 
 async function finish() {
@@ -160,7 +164,7 @@ async function finish() {
   await flow.ended(battle);
 }
 
-// Back to the main menu in the middle of a battle. The saved run opens this battle again from its start.
+// Back to the main menu in the middle of a battle. The saved run opens it again at the same turn.
 function leaveBattle() {
   fighting = false;
   mode = 'panel';
@@ -225,7 +229,9 @@ const doMove = guard(async (path) => {
   hideMenu();
   hud.hint('');
   const mine = battle;
-  await play(battle.move(path));
+  const events = step(battle, 'move', path);
+  flow.keep(battle);
+  await play(events);
   if (!fighting || battle !== mine) return;
   // After a walk the cards come back.
   enterMove();
@@ -252,7 +258,9 @@ function doWait() {
   lastWait = performance.now();
   if ((mode !== 'move' && mode !== 'aim') || again) return;
   hud.queue(battle.waitPercent());
-  endTurnWith(battle.wait());
+  const events = step(battle, 'wait');
+  flow.keep(battle);
+  endTurnWith(events);
 }
 
 function choose(id) {
@@ -345,8 +353,9 @@ function confirmAim() {
   if (mode !== 'aim' || !aiming.shownAs.canConfirm) return;
   const shifts = battle.shiftsOf(aiming.ability, aiming.targets);
   hud.queue(battle.delayOf(aiming.ability), shifts);
-  const events = battle.act(aiming.ability.id, aiming.point);
+  const events = step(battle, 'act', aiming.ability.id, spot(aiming.point));
   if (!events) return;
+  flow.keep(battle);
   endTurnWith(events);
 }
 
@@ -375,7 +384,7 @@ function cancel() {
 
 function toggleHelp() {
   // Only Controls opens and closes this way. Result screens stay until their button is used.
-  if (hud.openPanel === 'help') fighting ? hud.panel(null) : flow.menu();
+  if (hud.openPanel === 'help') fighting ? hud.panel(null) : flow.closeSettings();
   else if (!hud.openPanel) hud.panel('help');
   $('leave').hidden = !fighting;
   $('closehelp').textContent = fighting ? 'Back to battle' : 'Back';

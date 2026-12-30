@@ -50,9 +50,9 @@ export function nextGoal(data, progress) {
 }
 
 // EXP for a finished run. Every run gives at least one point, and what is left over is kept.
-export function expOf(data, { battle = 0, elite = 0, boss = 0 }, won) {
+export function expOf(data, { battle = 0, elite = 0, boss = 0 }, won, least = data.run.exp.least) {
   const { exp } = data.run;
-  return Math.max(exp.least, battle * exp.battle + elite * exp.elite + boss * exp.boss + (won ? exp.win : 0));
+  return Math.max(least, battle * exp.battle + elite * exp.elite + boss * exp.boss + (won ? exp.win : 0));
 }
 
 export function addExp(data, progress, exp) {

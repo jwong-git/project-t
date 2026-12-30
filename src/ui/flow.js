@@ -1,9 +1,11 @@
 // Leads through the game: main menu, the stops of a run, battles, the story between them, and saving after each step.
 import { createStory, picture } from '../story/index.js';
+import { replay, stamp } from '../engine/replay.js';
 import { Run } from '../run/run.js';
 import { addExp, buy, expOf } from '../run/tree.js';
 import { Save } from '../run/save.js';
 import { GemScreen } from './gemscreen.js';
+import { gemLabel, gemName, lineOf } from './gemview.js';
 import { RunScreens, STOP } from './runscreens.js';
 
 const percent = (n) => `${n}%`;
@@ -39,13 +41,13 @@ export class Flow {
   // `battle(battle)` starts a battle on the field. `panel(name)` shows a panel or, with null, the field.
   constructor(data, { battle, panel, guard }) {
     Object.assign(this, { data, battle, panel });
-    this.save = new Save();
+    this.save = new Save({ newer: () => location.reload() });
     this.run = null;
     this.busy = false;
     const { progress } = this.save;
     this.story = createStory({ facts: progress.story, save: (story) => this.save.write({ progress: { ...this.save.progress, story } }) });
     this.screens = new RunScreens(document.getElementById('run'), data, guard((what, info) => this.#act(what, info)));
-    this.gems = new GemScreen(document.getElementById('gems'), data, { done: guard(() => this.#back()) });
+    this.gems = new GemScreen(document.getElementById('gems'), data, { done: guard(() => this.#back()), changed: guard(() => this.#store()) });
     this.#open();
   }
 
@@ -53,7 +55,7 @@ export class Flow {
   #open() {
     const { run, progress } = this.save;
     try {
-      this.run = run && new Run(this.data, progress, { state: run });
+      this.run = run && Run.open(this.data, progress, run);
     } catch {
       this.run = null;
       this.save.write({ run: null });
@@ -70,13 +72,18 @@ export class Flow {
   }
 
   menu() {
-    this.screens.asking = null;
-    this.#show('menu', { story: this.story, progress: this.save.progress, works: this.save.works, picture, fresh: !this.story.facts.runs });
+    this.#show('menu', { story: this.story, progress: this.save.progress, works: this.save.works, picture });
   }
 
-  #map(note = '') {
+  #map(note = '', asking = null) {
     this.#store();
-    this.#show('map', { note: note || (this.run.choices().length > 1 ? 'Pick where to go.' : 'One way leads on.') });
+    this.#show('map', { note, asking });
+  }
+
+  // Closes Controls: back to the map if the player came from there.
+  closeSettings() {
+    if (this.fromMap) this.#map();
+    else this.menu();
   }
 
   openGems(back = () => this.#map()) {
@@ -102,7 +109,7 @@ export class Flow {
     this.begin(Math.floor(Math.random() * 2 ** 32));
     await this.story.runStart();
     await this.story.stageStart(1);
-    this.#map(`You begin with ${this.run.state.party.bag.length} gems. Place them, then pick where to go.`);
+    this.#map(`Place your ${this.run.state.party.bag.length} gems, then pick a space.`, this.save.progress.runs ? null : 'how');
   }
 
   // Goes on where the run stands.
@@ -119,14 +126,17 @@ export class Flow {
     if (stop.encounter) {
       if (stop.kind === 'boss' && !again) await this.story.beforeBoss(stage);
       this.panel(null);
-      return this.battle(run.battle(), { stage, kind: STOP[stop.kind] });
+      return this.battle(this.#reopened(), { stage, kind: STOP[stop.kind] });
     }
     if (stop.kind === 'shop' || stop.kind === 'forge') return this.#show(stop.kind);
+    // The talks of camps and events lie over the map.
+    if (this.screens.name !== 'map') this.#show('map', { note: ' ' });
     if (stop.kind === 'camp') {
       const fresh = run.rest();
       this.#store();
       if (fresh) await this.story.camp(stage);
-      return this.#show('camp');
+      run.leave();
+      return this.#map(`Everyone rested and got ${run.data.run.camp.percent}% HP and MP back.`);
     }
     if (!stop.chosen) {
       const n = await this.story.event(stop.event, labelsOf(run.data, stop.event, run.state.coins));
@@ -137,6 +147,25 @@ export class Flow {
     const { out } = stop;
     const text = [...(out.heal ? [`Everyone got ${out.heal}% HP back.`] : []), ...riskOf(run.data, { ...out }).map((t) => `${t[0].toUpperCase()}${t.slice(1)}.`), ...(out.boost ? gainOf(run.data, { who: out.who, boost: out.boost }).map((t) => `${t}.`) : [])].join(' ');
     this.#show('found', { title: 'Event', text: text || (out.gems.length || out.coins ? 'Here is what you got.' : 'Nothing happened.'), gems: out.gems, coins: out.coins });
+  }
+
+  // The battle of this stop, as far as it was played. A list of actions that fits no more starts the battle again.
+  #reopened() {
+    const { run } = this;
+    const { stop } = run.state;
+    if (!stop.played) return run.battle();
+    const battle = run.battle();
+    if (replay(battle, stop.played)) return battle;
+    delete stop.played;
+    return run.battle();
+  }
+
+  // Called after each action of a hero, before anyone sees what came of it. Closing the page then changes nothing.
+  keep(battle) {
+    const stop = this.run?.state.stop;
+    if (!stop?.encounter) return;
+    stop.played = { log: [...battle.log], stamp: stamp(battle) };
+    this.#store();
   }
 
   // Called when a battle has ended.
@@ -160,21 +189,26 @@ export class Flow {
     });
   }
 
-  // The EXP is saved together with the end of the run, so opening the page again can neither lose nor double it.
-  #reward(won) {
-    const { counts, turns, stage } = this.run.state;
+  // The EXP is saved together with the end of the run, so opening the page again can neither lose nor double it. A run that was
+  // given up pays only for its battles. The least that a run gives is for playing it to its end.
+  #reward(won, given = false) {
+    const { counts, stage, road } = this.run.state;
     const { progress } = this.save;
-    const exp = expOf(this.data, counts, won);
+    const exp = expOf(this.data, counts, won, given ? 0 : undefined);
     const now = { ...addExp(this.data, progress, exp), runs: progress.runs + 1, wins: progress.wins + (won ? 1 : 0) };
-    return { now, info: { won, stage, exp, points: now.points - progress.points, before: progress.exp, counts, turns } };
+    return { now, info: { won, given, stage, stops: road.length, exp, points: now.points - progress.points, counts } };
   }
 
-  async #lost(stage) {
-    const { now, info } = this.#reward(false);
+  #end(info) {
+    this.#show('end', { ...info, progress: this.save.progress, story: this.story, picture });
+  }
+
+  async #lost(stage, given = false) {
+    const { now, info } = this.#reward(false, given);
     this.run = null;
     this.#store(now);
     await this.story.runLost(stage);
-    this.#show('end', { ...info, progress: this.save.progress });
+    this.#end(info);
   }
 
   // The run stays saved until the ending was seen, because the player still has a choice to make there.
@@ -186,10 +220,17 @@ export class Flow {
       this.#store(now);
       await this.story.stageEnd(3);
     }
-    await this.story.runWon();
+    // The ending is written down before it plays: opening the page again shows the same one, not a new choice.
+    await this.story.runWon({
+      ending: state.ending,
+      chosen: (ending) => {
+        state.ending = ending;
+        this.#store();
+      },
+    });
     this.run = null;
     this.#store();
-    this.#show('end', { ...state.paid, progress: this.save.progress });
+    this.#end(state.paid);
   }
 
   // ---- Presses ----
@@ -212,19 +253,22 @@ export class Flow {
       screens.line = null;
       screens.redraw(note);
     };
-    if (what === 'new' || what === 'fresh-yes') return this.#new();
-    if (what === 'continue') return this.#resume();
-    if (what === 'ask' || what === 'ask-no') {
-      screens.asking = info.ask ?? null;
-      return screens.redraw();
+    if (what === 'new') return this.#new();
+    if (what === 'fresh-yes') {
+      this.save.write({ progress: this.#reward(false, true).now });
+      return this.#new();
     }
+    if (what === 'giveup') return this.#lost(run.state.stage, true);
+    if (what === 'continue') return this.#resume();
     if (what === 'restart-yes') {
       this.story.restart();
       return this.menu();
     }
     if (what === 'menu') return this.menu();
-    if (what === 'settings') return this.panel('help');
-    if (what === 'comics') return this.#show('comics', { comics: this.story.comics() });
+    if (what === 'settings') {
+      this.fromMap = screens.name === 'map';
+      return this.panel('help');
+    }
     if (what === 'watch') return this.story.watch(info.id);
     if (what === 'tree') {
       return this.#show('tree', { progress: this.save.progress });
@@ -235,7 +279,8 @@ export class Flow {
       if (!progress) return;
       this.save.write({ progress });
       screens.info.progress = progress;
-      return screens.redraw();
+      screens.redraw();
+      return screens.pop(info.id);
     }
     if (what === 'go') {
       if (!run.enter(Number(info.i))) return;
@@ -251,22 +296,24 @@ export class Flow {
       run.leave();
       return this.#map();
     }
-    if (what === 'rest') return run.buyRest() && changed('Everyone rested.');
-    if (what === 'buy') return run.buyGem(Number(info.i)) && changed('The gem is in your bag.');
-    if (what === 'reroll') return run.reroll() && changed('New gems on the shelf.');
-    if (what === 'swap') {
-      screens.picked.reverse();
-      return screens.redraw();
+    const short = (price) => screens.redraw(`You need ${price - run.state.coins} more coins.`);
+    if (what === 'rest') return run.buyRest() ? changed('Everyone got HP and MP back.') : short(run.restPrice);
+    if (what === 'buy') {
+      const gem = run.buyGem(Number(info.i));
+      return gem ? changed(`${gemName(this.data, gem)} is in your bag.`) : short(run.state.stop.shelf[info.i].price);
     }
+    if (what === 'reroll') return run.reroll() && changed('New gems on the shelf.');
     if (what === 'combine') {
+      const lost = run.state.party.bag.find((g) => g.id === screens.picked[1]);
       const out = run.combine(...screens.picked);
-      if (out) changed(out.broke ? 'The anvil broke, and gem 2 is lost.' : 'Combined into one gem with the stats of both.');
+      if (out) changed(out.broke ? `The anvil broke. ${gemName(this.data, lost)} is lost, and this forge is closed.` : `You made ${gemLabel(this.data, out.gem)}.`);
       return;
     }
     if (what === 'reforge') {
       const [id] = screens.picked;
+      const old = run.state.party.bag.find((g) => g.id === id);
       const out = run.reforge(id, screens.line);
-      if (out) changed(out.broke ? 'The anvil broke. Your gem is as it was.' : 'The line was drawn again.');
+      if (out) changed(out.broke ? 'The anvil broke. Your gem is safe, and this forge is closed.' : `${lineOf(old.stats[screens.line])} was drawn again: ${gemLabel(this.data, out.gem)}.`);
       return;
     }
     if (what === 'test') return this.#test(info);
@@ -286,7 +333,7 @@ export class Flow {
       return this.#won();
     }
     if (t === 'lose') return this.#lost(run.state.stage);
-    this.#map('Test tool used.');
+    this.#map('Test tool used.', t === 'stage' ? null : 'tools');
   }
 
   reset() {

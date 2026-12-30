@@ -1,7 +1,7 @@
 // Builds the whole game into one HTML file.
 // Usage: node tools/build.mjs dev | beta | release
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
@@ -31,7 +31,9 @@ export async function buildGame(channel) {
   // The fonts go into the file, so the game looks the same without a connection.
   const font = async (family, weight, file) => `@font-face{font-family:${JSON.stringify(family)};font-weight:${weight};src:url(data:font/woff2;base64,${(await readFile(new URL(`src/ui/fonts/${file}`, root))).toString('base64')}) format("woff2")}`;
   const fonts = await Promise.all([font('Lilita One', 400, 'lilita-one-400.woff2'), font('Nunito', 700, 'nunito-700.woff2'), font('Nunito', 800, 'nunito-800.woff2')]);
-  const style = `${await read('src/ui/style.css')}\n${await read('src/story/story.css')}\n/* Fonts under the SIL Open Font License 1.1 (openfontlicense.org): Lilita One, Copyright 2011 Juan Montoreano; Nunito, Copyright 2014 The Nunito Project Authors. */\n${fonts.join('\n')}`;
+  // Nested rules become plain ones, for browsers that do not know nesting yet.
+  const screens = (await transform(await read('src/ui/screens.css'), { loader: 'css', target: ['chrome100', 'safari15', 'firefox100'], charset: 'utf8' })).code;
+  const style = `${await read('src/ui/style.css')}\n${screens}\n${await read('src/story/story.css')}\n/* Fonts under the SIL Open Font License 1.1 (openfontlicense.org): Lilita One, Copyright 2011 Juan Montoreano; Nunito, Copyright 2014 The Nunito Project Authors. */\n${fonts.join('\n')}`;
   const html = (await read('src/index.html')).replace('/*STYLE*/', () => style).replace('/*SCRIPT*/', () => script);
   await mkdir(new URL('dist/', root), { recursive: true });
   const file = new URL(`dist/project-t-${channel}.html`, root);

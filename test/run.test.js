@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data } from '../src/data/index.js';
-import { fitHero, makeGem } from '../src/engine/gems.js';
+import { planTurn } from '../src/engine/ai.js';
+import { replay, stamp, step } from '../src/engine/replay.js';
+import { fitHero, makeGem, reforgeLine } from '../src/engine/gems.js';
 import { createRng } from '../src/engine/rng.js';
 import { makeMap } from '../src/run/map.js';
 import { Run } from '../src/run/run.js';
@@ -254,18 +256,72 @@ test('every upgrade changes something in a run, and the game data itself stays a
 test('saving: kept between visits, a damaged or missing save is no problem, and an old run ends without losing progress', () => {
   const box = new Map();
   const storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) };
-  const save = new Save(storage);
+  const save = new Save({ storage });
   assert.ok(save.works && !save.run);
   save.write({ run: fresh().save(), progress: { ...newProgress(), points: 4 } });
-  const again = new Save(storage);
+  const again = new Save({ storage });
   assert.equal(again.progress.points, 4);
   assert.deepEqual(again.run, save.run);
   box.set('project-t', JSON.stringify({ ...JSON.parse(box.get('project-t')), v: 0 }));
-  assert.equal(new Save(storage).run, null);
-  assert.equal(new Save(storage).progress.points, 4);
+  assert.equal(new Save({ storage }).run, null);
+  assert.equal(new Save({ storage }).progress.points, 4);
   box.set('project-t', '{oops');
-  assert.equal(new Save(storage).progress.points, 0);
-  const none = new Save({ setItem() { throw new Error('no'); } });
+  assert.equal(new Save({ storage }).progress.points, 0);
+  const none = new Save({ storage: { setItem() { throw new Error('no'); } } });
   assert.equal(none.works, false);
   assert.equal(none.write({ run: null }), false);
+});
+
+test('a battle opened again from its list of actions goes on exactly the same, in every encounter', { timeout: 200_000 }, () => {
+  const stops = data.encounters.list;
+  assert.ok(stops.length > 10);
+  const turn = (battle) => {
+    const plan = planTurn(battle);
+    if (plan.path) step(battle, 'move', plan.path);
+    if (battle.result) return;
+    if (!(plan.abilityId && step(battle, 'act', plan.abilityId, plan.point))) step(battle, 'wait');
+  };
+  for (const [i, { id }] of stops.entries()) {
+    const run = fresh(i + 1);
+    run.gift(9);
+    run.state.party.unlockAll = i % 2 === 0;
+    run.state.stop = { ...at('battle', { seed: i + 1 }).state.stop, encounter: id, seed: i + 7 };
+    let battle = run.battle();
+    for (let n = 0; n < 24 && !battle.result; n++) {
+      step(battle, 'nextTurn');
+      if (battle.result) break;
+      turn(battle);
+      if (n % 6 !== 5) continue;
+      // Through the save, as text. The copy plays on from here, against the original.
+      const kept = JSON.parse(JSON.stringify({ log: battle.log, stamp: stamp(battle) }));
+      const copy = run.battle();
+      assert.ok(replay(copy, kept), `${id}, turn ${n}`);
+      for (const b of [battle, copy]) for (let k = 0; k < 3 && !b.result; k++) {
+        step(b, 'nextTurn');
+        if (!b.result) turn(b);
+      }
+      assert.equal(JSON.stringify([copy.units, copy.cp, copy.time, copy.bubbles, copy.bombs, copy.result]), JSON.stringify([battle.units, battle.cp, battle.time, battle.bubbles, battle.bombs, battle.result]), id);
+      battle = copy;
+    }
+  }
+  const run = at('battle');
+  const battle = run.battle();
+  assert.equal(replay(battle, { log: [['nextTurn'], ['act', 'none', { x: 1, y: 1 }]], stamp: '' }), false);
+  assert.equal(replay(run.battle(), { log: [['constructor']], stamp: '' }), false);
+});
+
+test('reforging a found gem is a fair draw: on average it is worth what it was', () => {
+  const rng = createRng(3);
+  const { gems } = data;
+  const worth = ({ stat, v, percent }) => (stat === 'MOV' ? v / gems.movePerPercent : stat === 'SPD' ? v / gems.speedShare : percent ? v : v / gems.flatPerPercent[stat]);
+  for (const level of [1, 2, 3]) for (const el of ['P', 'L']) {
+    let [was, is] = [0, 0];
+    for (let i = 0; i < 4000; i++) {
+      const gem = makeGem(data, el, level, rng);
+      was += worth(gem.stats[0]);
+      assert.equal(reforgeLine(data, gem, 0, rng).stats.length, gem.stats.length);
+      is += worth(reforgeLine(data, gem, 0, rng).stats[0]);
+    }
+    assert.ok(is / was > 0.93 && is / was < 1.07, `${el}${level}: ${(is / was).toFixed(2)}`);
+  }
 });

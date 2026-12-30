@@ -55,10 +55,16 @@ export function stackStats({ gems }, a, b) {
 
 // One line of a gem drawn again. It keeps the worth that a line of this gem has, so a combined gem gains nothing extra.
 export function reforgeLine(data, gem, index, rng) {
+  const { gems } = data;
   const gains = gem.stats.filter((l) => l.v > 0).length || 1;
   const old = gem.stats[index];
-  const line = rollStat(data, rng.pick(data.gems.stats), 1, rng);
-  const times = old.v < 0 ? -1 : (Math.max(1, 2 ** (gem.level - 1) / gains)) * (gem.el === 'L' ? data.gems.limitTimes : 1);
+  const limit = gem.el === 'L';
+  // A gem as it was found draws a line as when it was made. A combined one has the lines of level I gems, some of them stacked.
+  // Never a stat that the gem also has the other way round, or the two could cancel each other out.
+  const against = gem.stats.filter((l, i) => i !== index && l.v < 0 !== old.v < 0).map((l) => l.stat);
+  const line = rollStat(data, rng.pick(gems.stats.filter((s) => !against.includes(s))), gem.made ? 1 : gem.level, rng);
+  const gain = gem.made ? Math.max(1, 2 ** (gem.level - 1) / gains) * (limit ? gems.limitTimes : 1) : gem.greater ? (limit ? gems.greaterLimitTimes : gems.greaterTimes) : limit ? gems.limitTimes : 1;
+  const times = old.v < 0 ? -1 : gain;
   line.v = roundFor(line.stat, line.v * times) || Math.sign(times);
   const rest = gem.stats.filter((_, i) => i !== index);
   return { ...gem, stats: stackStats(data, { stats: rest }, { stats: [line] }) };
@@ -69,7 +75,7 @@ export function combine(data, party, idA, idB) {
   const [a, b] = [idA, idB].map((id) => party.bag.find((g) => g.id === id));
   if (!canCombine(data, a, b)) return null;
   party.bag = party.bag.filter((g) => g !== a && g !== b);
-  return addToBag(party, { el: a.el, level: a.level + 1, greater: a.greater || b.greater, stats: stackStats(data, a, b) });
+  return addToBag(party, { made: true, el: a.el, level: a.level + 1, greater: a.greater || b.greater, stats: stackStats(data, a, b) });
 }
 
 // Puts a gem from the bag into a slot. What was there goes back to the bag. No gem: only empties the slot.

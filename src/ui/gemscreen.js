@@ -8,8 +8,8 @@ import { signHtml } from './icons.js';
 const KIND = { magic: 'Magic', skill: 'Skill', ult: 'Ultimate' };
 
 export class GemScreen {
-  constructor(root, data, { done }) {
-    Object.assign(this, { root, data, done });
+  constructor(root, data, { done, changed = () => {} }) {
+    Object.assign(this, { root, data, done, changed });
     this.one = data.rules.party[0]; // on a phone: the character whose board is open
     root.addEventListener('click', (e) => this.#click(e.target.closest('[data-do]'), e));
     // Pointing at a slot or moving the keyboard focus to it shows what would change.
@@ -99,6 +99,7 @@ export class GemScreen {
     else if (what === 'slot') this.#useSlot(key, Number(slot), e.pointerType === 'touch');
     else if (what === 'out') this.#takeOut();
     this.#draw();
+    if (what === 'slot' || what === 'out') this.changed();
   }
 
   #pickGem(id) {

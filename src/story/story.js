@@ -54,8 +54,7 @@ export function createStory({ facts: saved, save = () => {}, player = null } = {
     return left.find((id) => id !== 'memory-5');
   }
 
-  async function ending(id) {
-    const was = version();
+  async function ending(id, was = version()) {
     await show(linesOf(id, 'before', was));
     await show(linesOf(id, 'picture', was), { picture: id, alt: sceneOf(id).picture, title: sceneOf(id).title });
   }
@@ -107,11 +106,17 @@ export function createStory({ facts: saved, save = () => {}, player = null } = {
       return show(facts.losses > 3 ? [more[(facts.losses - 4) % more.length]] : linesOf(id), { picture: id, alt: sceneOf(id).picture });
     },
     // Resolves to the ending: 'home', 'round' or 'good'.
-    async runWon() {
+    // `ending`: what `chosen` was called with, if the page was closed while the ending played. Then only that ending plays again.
+    async runWon({ ending: again, chosen = () => {} } = {}) {
+      if (again) {
+        await ending(again.id, again.version);
+        return again.id;
+      }
       let id = 'home';
       if (facts.good) id = 'good';
       else if (facts.wins) id = sceneOf('final-choice').choices[await ask('final-choice', { picture: 'lost-3', big: true })].ending;
       // The ending plays in the version the run was in; the friendly version begins after it.
+      chosen({ id, version: version() });
       const playing = ending(id);
       change({ wins: facts.wins + 1, losses: 0, last: id, good: facts.good || id === 'good' });
       await playing;

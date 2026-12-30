@@ -25,6 +25,22 @@ export class Run {
     this.state = state ? structuredClone(state) : this.#begin(seed);
   }
 
+  // A saved run. It throws if the run is damaged, so that the game can go on without it.
+  static open(data, progress, state) {
+    const run = new Run(data, progress, { state });
+    const { stage, map, road, stop, party, coins, counts, next, over } = run.state;
+    const heroes = party.heroes.map((h) => h.key).join();
+    const right = Number.isInteger(stage) && stage >= 1 && stage <= STAGES && road.every((i, c) => map.cols[c][i]) && Array.isArray(map.edges)
+      && heroes === data.rules.party.join() && party.heroes.every((h) => h.hp >= 0 && h.mp >= 0 && h.slots.length) && Number.isFinite(coins)
+      && Array.isArray(party.bag) && counts && next && (over || !stop || stop.kind);
+    if (!right) throw new Error('This run is damaged');
+    for (const g of [...party.bag, ...party.heroes.flatMap((h) => h.slots)]) if (g && !(run.data.gems.elements[g.el] && g.level >= 1 && Array.isArray(g.stats))) throw new Error('This gem is damaged');
+    party.heroes.forEach((h) => fitHero(run.data, h));
+    if (stop?.encounter && !over) run.battle();
+    if (stop?.kind === 'shop') stop.shelf.map((o) => o.gem.el);
+    return run;
+  }
+
   #begin(seed) {
     const { data } = this;
     const party = createParty(data);
