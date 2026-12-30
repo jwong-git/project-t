@@ -50,12 +50,16 @@ export function createWorld(arena) {
   const ys = arena.polygon.map((p) => p[1]);
   return {
     polygon: arena.polygon,
+    obstacles: arena.obstacles,
     boxes,
     walls,
     posts: arena.obstacles.filter((o) => o.type === 'circle'),
     bounds: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) },
   };
 }
+
+// Puts other obstacles into the same world object, for everyone who holds it.
+export const setObstacles = (world, obstacles) => Object.assign(world, createWorld({ polygon: world.polygon, obstacles }));
 
 // Can a circle of radius r stand at (x, y)? `blockers` are other units.
 export function pointFree(world, blockers, x, y, r) {

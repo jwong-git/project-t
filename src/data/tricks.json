@@ -1,0 +1,9 @@
+{
+  "rules": {
+    "steps":  { "name": "Heavy steps", "text": "After walking, the next turn comes 40 later.", "icon": "move", "walkDelay": 40 },
+    "ink":    { "name": "Thirsty ink", "text": "Magic costs twice the MP.", "icon": "magic", "mpTimes": 2 },
+    "patch":  { "name": "No doctors", "text": "Healing gives half the HP.", "icon": "HP", "healTimes": 0.5 },
+    "far":    { "name": "Come closer", "text": "Hits from more than 4 m away do half the damage.", "icon": "single", "farther": 4, "farTimes": 0.5 }
+  },
+  "shuffle": { "at": [0.5, 0.25], "room": 1.3, "least": 3 }
+}
