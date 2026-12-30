@@ -633,6 +633,12 @@ if (__CHANNEL__ !== 'release') {
       const { party } = flow.run.state;
       party.bag = list.map(([el, level], i) => ({ id: 1000 + i, el, level, greater: false, stats: [{ stat: 'ATK', v: 5, percent: false }] }));
       party.nextGem = 2000;
+      if (hud.openPanel === 'gems') flow.openGems();
+    },
+    // A new run without the story, on the gem screen.
+    openGems() {
+      flow.begin(1);
+      flow.openGems();
     },
     get party() { return flow.run?.state.party; },
     createParty: () => createParty(data),

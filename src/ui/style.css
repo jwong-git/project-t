@@ -271,7 +271,7 @@ button:disabled{opacity:.45;cursor:default}
 #run .exp{display:grid;gap:4px;max-width:420px}#run .exp b{font:400 28px var(--num);color:var(--yellow)}#run .exp .track{height:16px}
 #run .tier{padding:10px 12px;border:2px solid var(--ink);border-radius:14px;background:#5b351d}#run .tier.shut{opacity:.6}#run .tier h2{display:flex;gap:12px;align-items:baseline}#run .tier h2 small{font-size:14px}
 #run .pool{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}#run .pool>div{display:grid;gap:6px;align-content:start}#run h3{display:flex;align-items:center;gap:8px;margin:0;font:400 18px var(--num)}#run h3 .who .face{width:34px;height:34px}
-#run .skill{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%}#run .skill.have{background:#bfe6cf;opacity:1}#run .skill.milestone{margin-top:10px;border-width:3px;font:400 17px var(--num)}
+#run .skill{overflow-wrap:anywhere;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%}#run .skill.have{background:#bfe6cf;opacity:1}#run .skill.milestone{margin-top:10px;border-width:3px;font:400 17px var(--num)}
 #run .list{display:grid;gap:8px;max-width:420px}
 .panel>button.quiet{background:var(--card);margin-top:8px}.panel>button.quiet small{display:block;font:700 13px Nunito,sans-serif}
 @media(max-width:760px){#run .stop{width:78px}#run .right{gap:6px}#run header{gap:8px}#run .shelf{grid-template-columns:repeat(2,1fr)}#run .tray{position:static}#run .party{grid-template-columns:1fr 1fr}#run .party .bars small{display:none}}

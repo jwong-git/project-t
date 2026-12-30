@@ -140,7 +140,7 @@
       "text": "HP +8%",
       "stats": { "HP": 8 }
      },
-     { "id": "melee-5", "who": "melee", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     { "id": "melee-5", "who": "melee", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
       "id": "melee-6",
       "who": "melee",
@@ -154,7 +154,7 @@
       "text": "HP +8%",
       "stats": { "HP": 8 }
      },
-     { "id": "shouta-5", "who": "shouta", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     { "id": "shouta-5", "who": "shouta", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
       "id": "shouta-6",
       "who": "shouta",
@@ -168,7 +168,7 @@
       "text": "HP +8%",
       "stats": { "HP": 8 }
      },
-     { "id": "nana-5", "who": "nana", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     { "id": "nana-5", "who": "nana", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
       "id": "nana-6",
       "who": "nana",
@@ -182,7 +182,7 @@
       "text": "HP +8%",
       "stats": { "HP": 8 }
      },
-     { "id": "tank-5", "who": "tank", "text": "Starts every battle with the Ultimate at least 25% full", "ult": 25 },
+     { "id": "tank-5", "who": "tank", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
       "id": "tank-6",
       "who": "tank",

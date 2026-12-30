@@ -79,7 +79,7 @@ export class Flow {
     this.#show('map', { note: note || (this.run.choices().length > 1 ? 'Pick where to go.' : 'One way leads on.') });
   }
 
-  #gemsOpen(back) {
+  openGems(back = () => this.#map()) {
     this.after = back;
     this.gems.open(this.run.data, this.run.state.party, { back: { shop: 'Back to the shop', forge: 'Back to the forge' }[this.run.state.stop?.kind] ?? 'Back to the map' });
     this.panel('gems');
@@ -93,9 +93,13 @@ export class Flow {
 
   // ---- A run ----
 
-  async #new() {
-    this.run = new Run(this.data, this.save.progress, { seed: Math.floor(Math.random() * 2 ** 32) });
+  begin(seed) {
+    this.run = new Run(this.data, this.save.progress, { seed });
     this.#store();
+  }
+
+  async #new() {
+    this.begin(Math.floor(Math.random() * 2 ** 32));
     await this.story.runStart();
     await this.story.stageStart(1);
     this.#map(`You begin with ${this.run.state.party.bag.length} gems. Place them, then pick where to go.`);
@@ -138,6 +142,7 @@ export class Flow {
   // Called when a battle has ended.
   async ended(battle) {
     const { run } = this;
+    if (!run?.state.stop?.encounter) return this.menu(); // a battle of the tests, without a run
     const { stage, stop } = run.state;
     const { kind } = stop;
     const done = run.finish(battle);
@@ -240,7 +245,7 @@ export class Flow {
     if (what === 'gems') {
       const { name, info: shown } = screens;
       const kind = run.state.stop?.kind;
-      return this.#gemsOpen(kind === 'shop' || kind === 'forge' ? () => this.#show(name, shown) : () => (run.leave(), this.#map()));
+      return this.openGems(kind === 'shop' || kind === 'forge' ? () => this.#show(name, shown) : () => (run.leave(), this.#map()));
     }
     if (what === 'leave') {
       run.leave();
