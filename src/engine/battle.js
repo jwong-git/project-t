@@ -70,7 +70,7 @@ export class Battle {
       ...this.def.enemies.map((e) => {
         counts[e.unit] = (counts[e.unit] || 0) + 1;
         const name = data.units[e.unit].name + (total[e.unit] > 1 ? ` ${counts[e.unit]}` : '');
-        const stats = this.#grown(data.units[e.unit]);
+        const stats = this.#grown(data.units[e.unit], e.grow);
         return this.#createUnit(e.unit, e.at, { hp: stats.HP, mp: 0, ult: 0 }, name, stats);
       }),
     ];
@@ -81,10 +81,11 @@ export class Battle {
   }
 
   // Enemies of later battles are stronger, to match the gems: battles.json says by how many percent.
-  #grown(stats) {
-    if (!this.def.grow) return stats;
+  // An enemy can have its own numbers instead, stat by stat.
+  #grown(stats, own) {
+    if (!this.def.grow && !own) return stats;
     const grown = { ...stats };
-    for (const [stat, percent] of Object.entries(this.def.grow)) grown[stat] = Math.round(stats[stat] * (1 + percent / 100));
+    for (const [stat, percent] of Object.entries({ ...this.def.grow, ...own })) grown[stat] = Math.round(stats[stat] * (1 + percent / 100));
     return grown;
   }
 

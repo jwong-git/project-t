@@ -46,7 +46,7 @@ export function fillSlots(data, party, rng, style) {
     for (const a of bag) for (const b of bag) if (canCombine(data, a, b)) return [a, b];
     return null;
   };
-  for (let two = pair(); two && party.bag.length > room; two = pair()) combine(data, party, two[0].id, two[1].id, rng);
+  for (let two = pair(); two && party.bag.length > room; two = pair()) combine(data, party, two[0].id, two[1].id);
   const keys = party.heroes.map((h) => h.key);
   if (style === 'plain') {
     for (const gem of [...party.bag].sort((a, b) => b.level - a.level)) {

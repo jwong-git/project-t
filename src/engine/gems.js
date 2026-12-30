@@ -39,12 +39,26 @@ export function giveGems(data, party, index, rng) {
 
 export const canCombine = (data, a, b) => Boolean(a && b && a.id !== b.id && a.el === b.el && a.level === b.level && a.level < data.gems.maxLevel);
 
-// Two matching gems from the bag become one of the next level, with new random stats.
-export function combine(data, party, idA, idB, rng) {
+// The stats of two gems together, so that combining never costs anything. The same stat becomes one line. If there are still too
+// many lines, the largest losses go first.
+export function stackStats({ gems }, a, b) {
+  const lines = [];
+  for (const { stat, v, percent } of [...a.stats, ...b.stats]) {
+    const same = lines.find((l) => l.stat === stat && l.percent === percent);
+    if (same) same.v = roundFor(stat, same.v + v);
+    else lines.push({ stat, v, percent });
+  }
+  const gains = lines.filter((l) => l.v > 0);
+  const losses = lines.filter((l) => l.v < 0).sort((x, y) => y.v - x.v);
+  return [...gains, ...losses].slice(0, gems.maxLines);
+}
+
+// Two matching gems from the bag become one of the next level, which keeps the stats of both.
+export function combine(data, party, idA, idB) {
   const [a, b] = [idA, idB].map((id) => party.bag.find((g) => g.id === id));
   if (!canCombine(data, a, b)) return null;
   party.bag = party.bag.filter((g) => g !== a && g !== b);
-  return addToBag(party, makeGem(data, a.el, a.level + 1, rng));
+  return addToBag(party, { el: a.el, level: a.level + 1, greater: a.greater || b.greater, stats: stackStats(data, a, b) });
 }
 
 // Puts a gem from the bag into a slot. What was there goes back to the bag. No gem: only empties the slot.

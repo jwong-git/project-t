@@ -1732,7 +1732,8 @@ test('in the game, the turn order shown while aiming is the one that follows', {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => projectT.battle.turns > 1);
     const next = await page.evaluate(() => projectT.battle.active.name);
-    assert.equal(next, rows[1][0], id);
+    assert.equal(next, rows[0][0], id);
+    assert.equal(new Set(rows.map(([name]) => name)).size, rows.length, 'everyone once');
     assert.deepEqual(errors, []);
     await page.close();
   }

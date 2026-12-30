@@ -182,11 +182,11 @@ export class GemScreen {
     const partners = this.#partners();
     if (partners.length === 1) return this.#combine(this.#pick.gem, partners[0]);
     this.pairing = !this.pairing;
-    this.message = this.pairing ? 'Pick the second gem. Both are used up, and the new gem gets new random stats.' : 'Pick a slot for it.';
+    this.message = this.pairing ? 'Pick the second gem. The new gem keeps the stats of both.' : 'Pick a slot for it.';
   }
 
   #combine(a, b) {
-    const made = combine(this.data, this.party, a.id, b.id, this.rng);
+    const made = combine(this.data, this.party, a.id, b.id);
     this.#letGo();
     this.found.add(made.id);
     this.picked = made.id;
@@ -243,7 +243,7 @@ export class GemScreen {
   }
 
   #linesHtml(gem) {
-    return `<span class="lines">${gem.stats.map((s) => `<small class="${s.v < 0 ? 'less' : ''}">${lineOf(s)}</small>`).join('')}</span>`;
+    return `<span class="lines ${gem.stats.length > 3 ? 'many' : ''}">${gem.stats.map((s) => `<small class="${s.v < 0 ? 'less' : ''}">${lineOf(s)}</small>`).join('')}</span>`;
   }
 
   #draw() {
@@ -263,7 +263,7 @@ export class GemScreen {
         <div class="preview"></div></section>`).join('')}</div>
       <div class="tray"><p id="gemtext" role="status"></p>
         <div class="tools">${pick?.from ? '<button type="button" data-do="out" data-focus="out">Take out</button>' : ''}${partners.length ? `<button type="button" data-do="pair" data-focus="pair" aria-pressed="${this.pairing}">Combine 2 into ${elements[pick.gem.el]} ${LEVEL[pick.gem.level + 1]}</button>` : ''}</div>
-        <div class="bag" role="group" aria-label="Bag">${[...party.bag].sort((a, b) => Object.keys(elements).indexOf(a.el) - Object.keys(elements).indexOf(b.el) || b.level - a.level || a.id - b.id).map((gem) => `<button type="button" class="gem ${gem.greater ? 'greater' : ''} ${this.found.has(gem.id) ? 'new' : ''} ${this.pairing && !partners.includes(gem) && gem.id !== this.picked ? 'off' : ''}" data-do="gem" data-id="${gem.id}" data-focus="gem ${gem.id}" aria-pressed="${gem.id === this.picked}" aria-label="${this.#label(gem)}">${this.#gemHtml(gem)}<span class="el">${elements[gem.el]}</span>${this.#linesHtml(gem)}</button>`).join('') || '<p>The bag is empty.</p>'}</div>
+        <div class="bag" role="group" aria-label="Bag">${[...party.bag].sort((a, b) => Object.keys(elements).indexOf(a.el) - Object.keys(elements).indexOf(b.el) || b.level - a.level || a.id - b.id).map((gem) => `<button type="button" class="gem ${gem.stats.length > 3 ? 'wide' : ''} ${gem.greater ? 'greater' : ''} ${this.found.has(gem.id) ? 'new' : ''} ${this.pairing && !partners.includes(gem) && gem.id !== this.picked ? 'off' : ''}" data-do="gem" data-id="${gem.id}" data-focus="gem ${gem.id}" aria-pressed="${gem.id === this.picked}" aria-label="${this.#label(gem)}">${this.#gemHtml(gem)}<span class="el">${elements[gem.el]}</span>${this.#linesHtml(gem)}</button>`).join('') || '<p>The bag is empty.</p>'}</div>
       </div>
       ${__CHANNEL__ === 'release' ? '' : `<div class="testtool"><b>Test tool</b><span>Unlock all 14 new abilities without gems. Not part of the final game.</span><button type="button" id="unlock" role="switch" data-do="unlock" data-focus="unlock" aria-checked="${Boolean(party.unlockAll)}" aria-label="Test tool: unlock all abilities">${party.unlockAll ? 'On' : 'Off'}</button></div>`}`;
     root.querySelector('.bag').scrollLeft = scrolled;
