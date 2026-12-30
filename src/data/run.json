@@ -76,8 +76,8 @@
      {
       "id": "melee-1", "sign": "ATK",
       "who": "melee",
-      "text": "ATK +6%",
-      "stats": { "ATK": 6 }
+      "text": "ATK +12%",
+      "stats": { "ATK": 12 }
      },
      { "id": "melee-2", "sign": "gem", "short": "Power gem", "who": "melee", "text": "Start each run with a Power gem", "gem": "P" },
      {
@@ -90,8 +90,8 @@
      {
       "id": "shouta-1", "sign": "MAG",
       "who": "shouta",
-      "text": "MAG +6%",
-      "stats": { "MAG": 6 }
+      "text": "MAG +12%",
+      "stats": { "MAG": 12 }
      },
      { "id": "shouta-2", "sign": "gem", "short": "Guard gem", "who": "shouta", "text": "Start each run with a Guard gem", "gem": "G" },
      {
@@ -104,8 +104,8 @@
      {
       "id": "nana-1", "sign": "MAG",
       "who": "nana",
-      "text": "MAG +6%",
-      "stats": { "MAG": 6 }
+      "text": "MAG +12%",
+      "stats": { "MAG": 12 }
      },
      { "id": "nana-2", "sign": "gem", "short": "Sorcery gem", "who": "nana", "text": "Start each run with a Sorcery gem", "gem": "S" },
      {
@@ -118,8 +118,8 @@
      {
       "id": "tank-1", "sign": "DEF",
       "who": "tank",
-      "text": "DEF +6%",
-      "stats": { "DEF": 6 }
+      "text": "DEF +12%",
+      "stats": { "DEF": 12 }
      },
      { "id": "tank-2", "sign": "gem", "short": "Limit gem", "who": "tank", "text": "Start each run with a Limit gem", "gem": "L" },
      {
@@ -137,8 +137,8 @@
      {
       "id": "melee-4", "sign": "HP",
       "who": "melee",
-      "text": "HP +8%",
-      "stats": { "HP": 8 }
+      "text": "HP +22%",
+      "stats": { "HP": 22 }
      },
      { "id": "melee-5", "sign": "ult", "short": "Ultimate", "who": "melee", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
@@ -151,8 +151,8 @@
      {
       "id": "shouta-4", "sign": "HP",
       "who": "shouta",
-      "text": "HP +8%",
-      "stats": { "HP": 8 }
+      "text": "HP +22%",
+      "stats": { "HP": 22 }
      },
      { "id": "shouta-5", "sign": "ult", "short": "Ultimate", "who": "shouta", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
@@ -165,8 +165,8 @@
      {
       "id": "nana-4", "sign": "HP",
       "who": "nana",
-      "text": "HP +8%",
-      "stats": { "HP": 8 }
+      "text": "HP +22%",
+      "stats": { "HP": 22 }
      },
      { "id": "nana-5", "sign": "ult", "short": "Ultimate", "who": "nana", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
@@ -179,8 +179,8 @@
      {
       "id": "tank-4", "sign": "HP",
       "who": "tank",
-      "text": "HP +8%",
-      "stats": { "HP": 8 }
+      "text": "HP +22%",
+      "stats": { "HP": 22 }
      },
      { "id": "tank-5", "sign": "ult", "short": "Ultimate", "who": "tank", "text": "Ultimate starts at least 25% full", "ult": 25 },
      {
@@ -198,8 +198,8 @@
      {
       "id": "melee-7", "sign": "ATK",
       "who": "melee",
-      "text": "ATK +5%",
-      "stats": { "ATK": 5 }
+      "text": "ATK +10%",
+      "stats": { "ATK": 10 }
      },
      { "id": "melee-8", "sign": "coin", "short": "Free point", "who": "melee", "text": "One more free Power point", "points": 1 },
      {
@@ -212,8 +212,8 @@
      {
       "id": "shouta-7", "sign": "MAG",
       "who": "shouta",
-      "text": "MAG +5%",
-      "stats": { "MAG": 5 }
+      "text": "MAG +10%",
+      "stats": { "MAG": 10 }
      },
      { "id": "shouta-8", "sign": "coin", "short": "Free point", "who": "shouta", "text": "One more free Guard point", "points": 1 },
      {
@@ -226,8 +226,8 @@
      {
       "id": "nana-7", "sign": "MAG",
       "who": "nana",
-      "text": "MAG +5%",
-      "stats": { "MAG": 5 }
+      "text": "MAG +10%",
+      "stats": { "MAG": 10 }
      },
      { "id": "nana-8", "sign": "coin", "short": "Free point", "who": "nana", "text": "One more free Sorcery point", "points": 1 },
      {
@@ -240,8 +240,8 @@
      {
       "id": "tank-7", "sign": "DEF",
       "who": "tank",
-      "text": "DEF +5%",
-      "stats": { "DEF": 5 }
+      "text": "DEF +10%",
+      "stats": { "DEF": 10 }
      },
      { "id": "tank-8", "sign": "coin", "short": "Free point", "who": "tank", "text": "One more free Guard point", "points": 1 },
      {
