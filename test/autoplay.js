@@ -10,7 +10,7 @@ import { fillSlots } from './loadout.js';
 
 export const TURN_LIMIT = 300;
 
-// `policy`: 'smart', 'random' (both sides), 'randomHeroes', 'beginner', or a chance from 0 to 1 that a character's turn is careless.
+// `policy`: 'smart', 'careful' (smart, and minds positions), 'random' (both sides), 'randomHeroes', 'beginner', or a chance from 0 to 1 that a character's turn is careless.
 // A beginner looks at a few spots only, takes a sensible action but often not the best one, and heals only below half HP.
 function planBeginnerTurn(battle, rng) {
   const unit = battle.active;
@@ -68,7 +68,7 @@ export function playOut(battle, seed, policy, rng = createRng(seed), watch) {
     const mine = battle.active.side === 'hero';
     const random = policy === 'random' || (mine && (policy === 'randomHeroes' || (policy > 0 && slip.next() < policy)));
     if (mine && policy === 'beginner') runPlan(battle, planBeginnerTurn(battle, slip));
-    else if (mine && policy === 'smart') runPlan(battle, planCarefulTurn(battle));
+    else if (mine && policy === 'careful') runPlan(battle, planCarefulTurn(battle));
     else runPlan(battle, random ? planRandomTurn(battle, rng) : planTurn(battle));
     watch?.(battle);
   }

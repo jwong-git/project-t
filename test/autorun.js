@@ -89,7 +89,7 @@ export function autoRun(progress, seed, policy, { rulebook = data, watch, seen =
     }
     fillSlots(run.data, run.state.party, rng, policy === 'smart' ? 'smart' : 'plain', { merge: false });
     const before = health(run);
-    const battle = playOut(run.battle(), stop.seed, policy, undefined, onBattle);
+    const battle = playOut(run.battle(), stop.seed, policy === 'smart' ? 'careful' : policy, undefined, onBattle);
     battles.push({ stage: at, kind: stop.kind, id: stop.encounter, result: battle.result, turns: battle.turns, before });
     const done = run.finish(battle);
     battles.at(-1).after = done.won ? health(run) : 0;
