@@ -56,13 +56,13 @@ test('with empty slots and the enemies of v0.2.0, every run replays v0.2.0 exact
 // ---- Gems ----
 
 test('gems: every ability can be unlocked with three slots, and exactly by its points', () => {
-  assert.equal(gemIds.length, 14);
+  assert.equal(gemIds.length, 29);
   for (const key of data.rules.party) {
     assert.deepEqual(unlockedBy(data, key, [null, null, null]), [], 'nothing without gems');
     for (const id of data.units[key].gemAbilities) {
       const { needs } = data.abilities[id];
       const { core } = data.units[key];
-      const slots = Object.entries(needs).map(([el, n]) => [el, n - (el === core ? 1 : 0)]).filter(([, n]) => n > 0).map(([el, n]) => gem(el, n));
+      const slots = Object.entries(needs).map(([el, n]) => [el, n - (el === core ? 1 : 0)]).filter(([, n]) => n > 0).flatMap(([el, n]) => (n > data.gems.maxLevel ? [gem(el, data.gems.maxLevel), gem(el, n - data.gems.maxLevel)] : [gem(el, n)]));
       assert.ok(slots.length <= data.gems.slots && slots.every((g) => g.level <= data.gems.maxLevel), `${key} ${id} fits`);
       assert.ok(unlockedBy(data, key, slots).includes(id), `${key} ${id}`);
       if (slots.length) assert.ok(missing(pointsOf(data, key, slots.slice(1)), needs) > 0, `${key} ${id} needs all of them`);
@@ -179,7 +179,7 @@ test('gems: they carry over between battles, and the battle leaves the party it 
 
 // ---- Abilities ----
 
-test('abilities: each of the 14 has a name, a text, a cost for its kind, and the four of v0.2.0 come first', () => {
+test('abilities: each has a name, a text, a cost for its kind, and the four of v0.2.0 come first', () => {
   for (const id of gemIds) {
     const a = data.abilities[id];
     assert.ok(a.name && a.text);
