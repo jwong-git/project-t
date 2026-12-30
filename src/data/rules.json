@@ -7,6 +7,7 @@
   "cp": { "start": 0, "max": 5, "perOffensiveAction": 1 },
   "ult": { "max": 100, "perHitDealt": 8, "perHpPercentLost": 0.5, "carriesOver": true },
   "damage": { "randomMin": 0.95, "randomMax": 1.05, "minimum": 1 },
+  "sand": { "on": true, "warn": 5 },
   "betweenBattles": { "healPercent": 30 },
   "bubbles": {
     "max": 3,

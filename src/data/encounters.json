@@ -1,8 +1,8 @@
 {
   "grow": {
-    "1": { "battle": {}, "elite": { "HP": 5, "ATK": 5, "MAG": 5 }, "boss": { "HP": -15, "ATK": -5, "MAG": -5 } },
-    "2": { "battle": { "HP": 25, "ATK": 20, "MAG": 20 }, "elite": { "HP": 25, "ATK": 25, "MAG": 25 }, "boss": { "HP": 5, "ATK": 15, "MAG": 15 } },
-    "3": { "battle": { "HP": 45, "ATK": 40, "MAG": 40 }, "elite": { "HP": 45, "ATK": 45, "MAG": 45 }, "boss": { "HP": 20, "ATK": 35, "MAG": 35 } }
+    "1": { "battle": { "HP": 15, "ATK": -5 }, "elite": { "HP": 20 }, "boss": { "minions": { "HP": 20 } } },
+    "2": { "battle": { "HP": 60, "ATK": 25, "MAG": 25 }, "elite": { "HP": 65, "ATK": 30, "MAG": 30 }, "boss": { "HP": 10, "ATK": 25, "MAG": 25, "minions": { "HP": 60, "ATK": 25, "MAG": 25 } } },
+    "3": { "battle": { "HP": 110, "ATK": 55, "MAG": 55, "DEF": 10, "RES": 10 }, "elite": { "HP": 120, "ATK": 60, "MAG": 60, "DEF": 10, "RES": 10 }, "boss": { "HP": 45, "ATK": 50, "MAG": 50, "DEF": 10, "RES": 10, "minions": { "HP": 110, "ATK": 50, "MAG": 50 } } }
   },
   "arenas": {
     "toybox": {
@@ -111,12 +111,13 @@
     { "id": "s1-tin", "stage": 1, "kind": "battle", "arena": "shelves", "enemies": [{ "unit": "tin", "at": [13.4,5.8] }, { "unit": "shooter", "at": [18,4] }, { "unit": "popper", "at": [16.8,8.6] }] },
     { "id": "s1-elite-brute", "stage": 1, "kind": "elite", "arena": "crossing", "enemies": [{ "unit": "brute", "at": [14.6,5.8] }, { "unit": "grunt", "at": [15.4,4] }, { "unit": "grunt", "at": [17,7.6] }, { "unit": "shooter", "at": [19.2,5.4] }] },
     { "id": "s1-elite-bridge", "stage": 1, "kind": "elite", "arena": "bridge", "enemies": [{ "unit": "brute", "at": [14.4,6] }, { "unit": "popper", "at": [16,3.6] }, { "unit": "tin", "at": [16.6,6] }, { "unit": "bear", "at": [19,6] }] },
-    { "id": "s1-boss", "stage": 1, "kind": "boss", "arena": "ring", "enemies": [{ "unit": "boss", "at": [16.4,7] }, { "unit": "grunt", "at": [14.4,5.4] }, { "unit": "shooter", "at": [19,9.4] }] },
+    { "id": "s1-boss", "stage": 1, "kind": "boss", "arena": "ring", "enemies": [{ "unit": "king", "at": [16.4,7] }, { "unit": "grunt", "at": [14.4,5.4] }, { "unit": "shooter", "at": [19,9.4] }] },
 
     { "id": "s2-guards", "stage": 2, "kind": "battle", "arena": "shelves", "enemies": [{ "unit": "tin", "at": [13.4,6] }, { "unit": "grunt", "at": [14,9] }, { "unit": "shooter", "at": [18,4] }, { "unit": "shooter", "at": [18.4,8.6] }] },
     { "id": "s2-pop", "stage": 2, "kind": "battle", "arena": "corner", "enemies": [{ "unit": "brute", "at": [15,7.4] }, { "unit": "popper", "at": [13.4,6] }, { "unit": "popper", "at": [13.6,10.4] }, { "unit": "shooter", "at": [19,8] }] },
     { "id": "s2-bear", "stage": 2, "kind": "battle", "arena": "bridge", "enemies": [{ "unit": "brute", "at": [14.4,5.4] }, { "unit": "grunt", "at": [14.4,7.6] }, { "unit": "bear", "at": [18.6,6] }] },
     { "id": "s2-columns", "stage": 2, "kind": "battle", "arena": "columns", "enemies": [{ "unit": "grunt", "at": [15.4,4.6] }, { "unit": "grunt", "at": [15.4,7.4] }, { "unit": "tin", "at": [16.8,6] }, { "unit": "bear", "at": [18.4,6] }] },
+    { "id": "s2-hill", "stage": 2, "kind": "battle", "arena": "hill", "enemies": [{ "unit": "popper", "at": [13.4,5] }, { "unit": "grunt", "at": [13.6,8] }, { "unit": "tin", "at": [15.4,6.5] }, { "unit": "shooter", "at": [18,6.5] }] },
     { "id": "s2-elite-party", "stage": 2, "kind": "elite", "arena": "hill", "enemies": [{ "unit": "brute", "at": [14.2,6.5] }, { "unit": "tin", "at": [15.6,4.6] }, { "unit": "bear", "at": [18,6.5] }, { "unit": "shooter", "at": [16.6,9] }] },
     { "id": "s2-elite-pop", "stage": 2, "kind": "elite", "arena": "crossing", "enemies": [{ "unit": "brute", "at": [14.6,4.6] }, { "unit": "brute", "at": [14,7] }, { "unit": "popper", "at": [17,6] }, { "unit": "popper", "at": [17.4,8] }] },
     { "id": "s2-boss", "stage": 2, "kind": "boss", "arena": "library", "enemies": [{ "unit": "rulebook", "at": [16.6,7] }, { "unit": "tin", "at": [14.4,5.4] }, { "unit": "grunt", "at": [14.4,8.8] }] },
@@ -125,6 +126,7 @@
     { "id": "s3-pop", "stage": 3, "kind": "battle", "arena": "toybox", "enemies": [{ "unit": "tin", "at": [15.6,6.6] }, { "unit": "popper", "at": [13.6,6.6] }, { "unit": "popper", "at": [15.6,3] }, { "unit": "shooter", "at": [18.2,5.4] }] },
     { "id": "s3-march", "stage": 3, "kind": "battle", "arena": "columns", "enemies": [{ "unit": "brute", "at": [14.6,6] }, { "unit": "tin", "at": [16.4,4.6] }, { "unit": "grunt", "at": [16.4,7.6] }, { "unit": "grunt", "at": [18,6] }] },
     { "id": "s3-shelves", "stage": 3, "kind": "battle", "arena": "shelves", "enemies": [{ "unit": "brute", "at": [13.6,6.2] }, { "unit": "shooter", "at": [17.6,3.6] }, { "unit": "shooter", "at": [18,9.4] }, { "unit": "bear", "at": [18.8,6.4] }] },
+    { "id": "s3-ring", "stage": 3, "kind": "battle", "arena": "ring", "enemies": [{ "unit": "brute", "at": [15,7] }, { "unit": "popper", "at": [13.6,4.8] }, { "unit": "popper", "at": [13.6,9.2] }, { "unit": "bear", "at": [18.4,7] }] },
     { "id": "s3-elite-wall", "stage": 3, "kind": "elite", "arena": "bridge", "enemies": [{ "unit": "brute", "at": [14.4,4.8] }, { "unit": "brute", "at": [14.4,7] }, { "unit": "tin", "at": [17,5.6] }, { "unit": "bear", "at": [19.2,6] }] },
     { "id": "s3-elite-storm", "stage": 3, "kind": "elite", "arena": "hill", "enemies": [{ "unit": "brute", "at": [14.2,6.5] }, { "unit": "shooter", "at": [16.8,4] }, { "unit": "shooter", "at": [16.8,9] }, { "unit": "popper", "at": [13.4,8.6] }, { "unit": "bear", "at": [18.6,6.5] }] },
     { "id": "s3-boss", "stage": 3, "kind": "boss", "arena": "room", "enemies": [{ "unit": "game", "at": [16.8,7] }, { "unit": "popper", "at": [14.4,5] }, { "unit": "bear", "at": [19.4,8.6] }] }

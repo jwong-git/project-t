@@ -7,9 +7,11 @@ export function encounterById(data, id, more = {}) {
   const found = list.find((e) => e.id === id);
   if (!found) throw new Error(`Unknown encounter: ${id}`);
   const { heroes, ...arena } = arenas[found.arena];
-  const base = grow[found.stage][found.kind];
-  const sum = Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(more)])].map((stat) => [stat, (base[stat] ?? 0) + (more[stat] ?? 0)]));
-  return { heroes, ...found, arena, grow: sum };
+  // Beside a boss, the others have their own numbers.
+  const { minions, ...base } = grow[found.stage][found.kind];
+  const plus = (own) => Object.fromEntries([...new Set([...Object.keys(own), ...Object.keys(more)])].map((stat) => [stat, (own[stat] ?? 0) + (more[stat] ?? 0)]));
+  const enemies = found.enemies.map((e) => (minions && !data.units[e.unit].steady ? { ...e, grow: plus(minions) } : e));
+  return { heroes, ...found, arena, enemies, grow: plus(base) };
 }
 
 // All fights for one kind of stop: 'battle', 'elite' or 'boss'.

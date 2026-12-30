@@ -61,6 +61,7 @@
   "boss_blast":     { "name": "Blast",     "kind": "skill",  "stat": "MAG", "shape": "circle", "range": 7, "radius": 2.2, "power": 65, "delay": 140 },
   "boss_beam":      { "name": "Beam",      "kind": "skill",  "stat": "ATK", "shape": "line",   "length": 9, "width": 1.5, "power": 68, "delay": 160 },
 
+  "king_dominoes":  { "name": "Dominoes",  "kind": "skill",  "stat": "MAG", "shape": "circle", "range": 8, "radius": 3, "power": 52, "crowd": 0.4, "delay": 130 },
   "bear_attack":    { "name": "Hug",       "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.4, "power": 80, "delay": 100 },
   "bear_heal":      { "name": "Stitches",  "kind": "magic",  "stat": "MAG", "shape": "single", "target": "ally", "range": 6, "power": 80, "delay": 120 },
   "tin_attack":     { "name": "Poke",      "kind": "attack", "stat": "ATK", "shape": "single", "range": 1.6, "power": 90, "delay": 100 },

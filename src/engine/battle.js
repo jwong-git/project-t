@@ -21,6 +21,9 @@ const NO_RULE = {};
 export const isHeal = (a) => a.target === 'ally' && Boolean(a.power) && !a.shield && !a.stance;
 export const isStrike = (a) => a.target !== 'ally' && Boolean(a.power);
 
+// Damage of an action that hits `n` at once: `crowd` more for each one after the first.
+export const crowdTimes = (ability, n) => 1 + (ability.crowd ?? 0) * (n - 1);
+
 export function createParty(data) {
   return {
     cp: data.rules.cp.start,
@@ -192,6 +195,12 @@ export class Battle {
     return out;
   }
 
+  // The sand timer: how many turns are left with MP for everyone and new bubbles. Below 0: it is empty.
+  // Infinity: this battle has none, or it is switched off in rules.json.
+  get sandLeft() {
+    return this.rules.sand?.on && this.def.sand ? this.def.sand - this.turns : Infinity;
+  }
+
   // Moves time on to the next unit and starts its turn.
   // A time bomb can go off before that, and even end the battle: then no turn starts.
   nextTurn() {
@@ -214,9 +223,10 @@ export class Battle {
     this.turns++;
     unit.moveLeft = unit.stats.MOV;
     unit.moved = false;
-    if (unit.side === 'hero') unit.mp = Math.min(unit.stats.MP, unit.mp + this.rules.mpPerTurn);
+    if (unit.side === 'hero' && this.sandLeft >= 0) unit.mp = Math.min(unit.stats.MP, unit.mp + this.rules.mpPerTurn);
     unit.riposte = false;
     events.push({ type: 'turn', id: unit.id, mp: unit.mp });
+    if (this.sandLeft === this.rules.sand?.warn || this.sandLeft === -1) events.push({ type: 'sand', left: Math.max(0, this.sandLeft) });
     if (unit.stats.writesRules) this.#writeRule(events);
     if (unit.stats.shuffles) this.#shuffleBoard(unit, events);
     return events;
@@ -409,7 +419,7 @@ export class Battle {
     else if (ability.swap) this.#swap(unit, targets[0], events);
     else if (ability.target === 'ally') this.#support(unit, ability, targets, events);
     else {
-      if (isStrike(ability)) for (const target of targets) this.#strike(unit, ability, target, events);
+      if (isStrike(ability)) for (const target of targets) this.#strike(unit, ability, target, events, { crowd: targets.length });
       if (ability.push) this.#push(unit, ability, targets, events);
       if (ability.taunt) for (const target of targets) this.#taunt(unit, target, events);
       if (landing) this.#land(unit, landing, 'move', events);
@@ -444,12 +454,13 @@ export class Battle {
   }
 
   // `as`: who the damage is counted from, if not the unit itself: a time bomb remembers how strong its caster was.
-  #strike(unit, ability, target, events, { as = unit, drops = true } = {}) {
+  // `crowd`: how many the same action hits. Some hit harder, the more there are.
+  #strike(unit, ability, target, events, { as = unit, drops = true, crowd = 1 } = {}) {
     const { rules } = this;
     const hero = unit.side === 'hero';
     for (let n = 0; n < (ability.hits ?? 1) && target.hp > 0; n++) {
       const roll = this.rng.range(rules.damage.randomMin, rules.damage.randomMax);
-      const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(as, ability, target) * roll));
+      const damage = Math.max(rules.damage.minimum, Math.round(this.expectedDamage(as, ability, target) * crowdTimes(ability, crowd) * roll));
       const absorbed = Math.min(target.shield, damage);
       target.shield -= absorbed;
       const guarded = this.guard !== null && this.units[this.guard].side === target.side;
@@ -737,7 +748,7 @@ export class Battle {
 
   #addBubble(near, events) {
     const { bubbles, roundTicks } = this.rules;
-    if (this.bubbles.length >= bubbles.max) return;
+    if (this.bubbles.length >= bubbles.max || this.sandLeft < 0) return;
     const { bounds } = this.world;
     for (let tries = 0; tries < 40; tries++) {
       let x;

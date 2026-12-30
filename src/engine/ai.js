@@ -1,5 +1,5 @@
 // Simple AI: find the spot and action worth the most damage or healing for the time it costs.
-import { isHeal, isStrike } from './battle.js';
+import { crowdTimes, isHeal, isStrike } from './battle.js';
 import { dist } from './geometry.js';
 import { aimAt, touches } from './shapes.js';
 import { trimPath } from './pathing.js';
@@ -122,7 +122,7 @@ function bestActionFrom(battle, unit, spot, abilities, must) {
           continue;
         }
         // Until a bomb goes off, some walk out of its circle.
-        const damage = battle.expectedDamage(caster, ability, t) * (ability.hits ?? 1);
+        const damage = battle.expectedDamage(caster, ability, t) * (ability.hits ?? 1) * crowdTimes(ability, targets.length);
         const worth = Math.min(damage, t.hp) + (damage >= t.hp ? KO_BONUS + (t.stats.burst ? burstWorth(battle, unit, t, spot) : 0) : 0);
         value += ability.fuse ? worth * 0.55 : worth;
       }
