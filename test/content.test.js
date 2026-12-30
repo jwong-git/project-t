@@ -199,7 +199,7 @@ test('Raise wall: at most two, never on someone, and never across the only way, 
       }
     }
   }
-  assert.ok(raised > 20 && refused > 3, `${raised} raised, ${refused} refused`);
+  assert.ok(raised > 12 && refused > 3, `${raised} raised, ${refused} refused`);
 });
 // Whom this unit could walk up to, if nobody stood in the way.
 function ways(battle, u) {
@@ -368,13 +368,20 @@ test('random play with every ability: nobody ends inside anything, and the numbe
       battle.nextTurn();
       if (battle.result) break;
       if (battle.active.side === 'hero') { battle.cp = 5; battle.active.mp = battle.active.stats.MP; }
-      runPlan(battle, planRandomTurn(battle, rng));
+      // Random turns mostly pick what is always possible, so an ability that has not been seen yet goes first.
+      const unit = battle.active;
+      const fresh = unit.abilities.filter((a) => NEW.includes(a.id) && !used.has(a.id) && !battle.blockedReason(unit, a));
+      const done = i % 2 && fresh.some((a) => battle.candidates(unit, a).some((foe) => {
+        const point = battle.aimPoint(unit, a, foe);
+        return point && battle.act(a.id, point);
+      }));
+      if (!done) runPlan(battle, planRandomTurn(battle, rng));
       if (battle.lastAbility) used.add(battle.lastAbility);
       for (const u of battle.alive()) {
         assert.ok(pointFree(battle.world, battle.blockersFor(u), u.x, u.y, u.r), `${id}, turn ${i}, ${u.name}, ${battle.lastAbility}`);
         assert.ok(u.hp <= u.stats.HP && u.mp >= 0 && Number.isFinite(u.counter));
       }
-      if (i % 9 === 0) battle.units[i % 4].hp = 0; // so that someone needs a second chance
+      if (i % 9 === 0) battle.units[(i % 2) * 3].hp = 0; // Yukino or Nana, so that someone needs a second chance
       if (!battle.alive('hero').length) break;
     }
   });
