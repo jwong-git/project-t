@@ -66,13 +66,60 @@ const FIGURES = {
     fill('M-.34-1.3L-.42-1.72L-.16-1.52L0-1.82L.16-1.52L.42-1.72L.34-1.3Z', '#f2b632'),
     line('M.4-.3L.86-1.25', INK, 0.17), line('M.4-.3L.86-1.25', STEEL, 0.1),
   ],
+  // A patched toy bear with a needle.
+  bear: [
+    line('M-.42-1.42A.17.17 0 1 1-.41-1.4M.42-1.42A.17.17 0 1 0 .41-1.4M-.5 0Q-.66-.9-.4-1.02Q-.44-1.55 0-1.56Q.44-1.55 .4-1.02Q.66-.9 .5 0Z', INK, 0.1),
+    fill('M-.52-1.42A.15.15 0 1 1-.22-1.42A.15.15 0 1 1-.52-1.42M.22-1.42A.15.15 0 1 1 .52-1.42A.15.15 0 1 1 .22-1.42', '#a9713f'),
+    fill('M-.5 0Q-.66-.9-.4-1.02Q-.44-1.55 0-1.56Q.44-1.55 .4-1.02Q.66-.9 .5 0Z', '#c98d54'),
+    fill('M0-1.56Q.44-1.55 .4-1.02Q.66-.9 .5 0H0Z', '#a9713f'),
+    fill('M-.24-.72H.08V-.4H-.24Z', '#e58aa8'), line('M-.24-.56H.08M-.08-.72V-.4', '#fffdf6', 0.05),
+    fill('M-.22-1.24H-.1V-1.1H-.22ZM.12-1.24H.24V-1.1H.12Z', INK), fill('M-.08-1.06H.1L.01-.95Z', INK),
+    line('M.52-.2L1-1.2', INK, 0.13), line('M.52-.2L1-1.2', STEEL, 0.06),
+  ],
+  // A tin soldier behind a pot lid.
+  tin: [
+    line('M-.34 0L-.4-.9H.4L.34 0ZM-.27-.9V-1.3H.27V-.9ZM-.33-1.3L-.2-1.72H.2L.33-1.3Z', INK, 0.1),
+    fill('M-.34 0L-.4-.9H.4L.34 0Z', '#d05a41'), fill('M0-.9H.4L.34 0H0Z', '#9b3421'),
+    fill('M-.27-.9V-1.3H.27V-.9Z', '#e9d3b4'), fill('M-.33-1.3L-.2-1.72H.2L.33-1.3Z', '#33475a'),
+    fill('M-.16-1.18H-.05V-1.04H-.16ZM.07-1.18H.18V-1.04H.07Z', INK),
+    line('M.06-.52A.38.38 0 1 1 .82-.52A.38.38 0 1 1 .06-.52', INK, 0.11), fill('M.06-.52A.38.38 0 1 1 .82-.52A.38.38 0 1 1 .06-.52', STEEL),
+    fill('M.44-.9A.38.38 0 0 1 .44-.14Z', '#9fb0b5'), fill('M.34-.52A.1.1 0 1 1 .54-.52A.1.1 0 1 1 .34-.52', INK),
+  ],
+  // A jack-in-the-box with a lit fuse.
+  popper: [
+    line('M-.42 0V-.62H.42V0ZM-.18-.66L.16-.76L-.16-.88L.14-1', INK, 0.12), line('M-.18-.66L.16-.76L-.16-.88L.14-1', STEEL, 0.06),
+    fill('M-.42 0V-.62H.42V0Z', '#f2b632'), fill('M0-.62H.42V0H0Z', '#c98a14'), fill('M-.1-.48H.1V-.14H-.1Z', '#c22b14'),
+    line('M-.36-1.3A.36.36 0 1 1 .36-1.3A.36.36 0 1 1-.36-1.3', INK, 0.1), fill('M-.36-1.3A.36.36 0 1 1 .36-1.3A.36.36 0 1 1-.36-1.3', ENEMY.light),
+    fill('M0-1.66A.36.36 0 0 1 0-.94Z', ENEMY.dark), fill('M-.2-1.4H-.08V-1.24H-.2ZM.08-1.4H.2V-1.24H.08Z', '#ffe9c9'),
+    line('M.1-1.64Q.2-1.9 .42-1.84', INK, 0.07), fill('M.42-2.02L.5-1.88L.64-1.84L.5-1.78L.42-1.64L.36-1.78L.22-1.84L.36-1.88Z', '#ffd84a'),
+  ],
+  // The rulebook, open and standing, with a page for a face.
+  book: [
+    line('M0-.12L-.82-.3V-1.56L0-1.36L.82-1.56V-.3ZM-.3-.18V0M.3-.18V0', INK, 0.12),
+    fill('M0-.12L-.82-.3V-1.56L0-1.36Z', '#8c2f1e'), fill('M0-.12L.82-.3V-1.56L0-1.36Z', '#6b1f12'),
+    fill('M0-.24L-.7-.4V-1.44L0-1.26Z', '#fff6df'), fill('M0-.24L.7-.4V-1.44L0-1.26Z', '#ecdcb8'),
+    line('M-.56-.6L-.14-.5M.56-.6L.14-.5M-.56-.76L-.14-.66', '#b59f70', 0.05),
+    fill('M-.54-1.2L-.2-1.02L-.26-.88L-.5-1ZM.54-1.2L.2-1.02L.26-.88L.5-1Z', INK),
+    line('M.72-.2L1.12-1.3', INK, 0.12), line('M.72-.2L1.12-1.3', '#f2b632', 0.06),
+  ],
+  // The game itself: its box, with the lid for a hat and a die for an eye.
+  game: [
+    line('M-.72 0V-.98H.72V0ZM-.9-.98L-.78-1.34H.78L.9-.98Z', INK, 0.12),
+    fill('M-.72 0V-.98H.72V0Z', '#2f6f8f'), fill('M0-.98H.72V0H0Z', '#20516a'),
+    fill('M-.9-.98L-.78-1.34H.78L.9-.98Z', '#e6c76a'), fill('M0-1.34H.78L.9-.98H0Z', '#b38223'),
+    fill('M-.48-.8H-.1V-.42H-.48Z', '#fffdf6'), fill('M-.36-.68H-.22V-.54H-.36Z', '#c22b14'),
+    fill('M.12-.8H.5V-.42H.12Z', '#fffdf6'), fill('M.17-.75H.26V-.66H.17ZM.36-.56H.45V-.47H.36Z', INK),
+    fill('M-.5-.28L.5-.28L.4-.12L.24-.24L.1-.1L-.06-.24L-.22-.1L-.36-.24Z', '#fffdf6'),
+    line('M-.3-1.36L-.14-1.66H.14L.3-1.36', INK, 0.1), fill('M-.3-1.36L-.14-1.66H.14L.3-1.36Z', '#c22b14'),
+  ],
 };
+const BOSSES = new Set(['crown', 'book', 'game']);
 
 const HEROES = new Set(['sword', 'shield', 'staff', 'wand']);
 
 // Metres per figure unit. The boss is wide, so it needs less height to look large.
-export const figureSize = (u) => u.r * (u.stats.icon === 'crown' ? 1.9 : 2.5);
-export const figureHeight = (u) => figureSize(u) * (u.stats.icon === 'crown' ? 1.82 : 1.6);
+export const figureSize = (u) => u.r * (BOSSES.has(u.stats.icon) ? 1.9 : 2.5);
+export const figureHeight = (u) => figureSize(u) * (BOSSES.has(u.stats.icon) ? 1.82 : 1.6);
 
 // Each figure is a cardboard piece with a white cut edge. It is painted once into a picture, because the edge is slow to draw.
 const FRAME = { x: -1.5, y: -2.2, w: 3, h: 2.5 }; // the part of the figure's own units that the picture shows

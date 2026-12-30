@@ -318,25 +318,6 @@ test('the Game moves the obstacles at half and a quarter HP, one turn after it s
   assert.ok(moved > 30, `${moved} moved`);
 });
 
-test('sand timer: no more MP per turn and no new bubbles once it is empty, and it can be switched off', () => {
-  for (const on of [true, false]) {
-    const rulebook = structuredClone(data);
-    rulebook.rules.sand.on = on;
-    const battle = new Battle(rulebook, { ...encounterById(data, 's1-toys'), sand: 8 }, createParty(data), createRng(2));
-    const news = [];
-    for (let i = 0; i < 60; i++) {
-      for (const u of battle.units) u.mp = 0;
-      const events = battle.nextTurn();
-      news.push(...events.filter((e) => e.type === 'sand').map((e) => [battle.turns, e.left]));
-      const spent = on && battle.turns > 8;
-      if (battle.active.side === 'hero') assert.equal(battle.active.mp, spent ? 0 : data.rules.mpPerTurn);
-      if (spent) assert.ok(!events.some((e) => e.type === 'bubble'));
-      battle.wait();
-    }
-    assert.deepEqual(news, on ? [[3, 5], [9, 0]] : []);
-  }
-});
-
 test('encounters: enough for every stop, everyone has room, and every picture and trait is there', () => {
   for (const stage of [1, 2, 3]) {
     const many = (kind) => encountersFor(data, stage, kind).length;

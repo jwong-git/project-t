@@ -1,0 +1,3 @@
+Put finished pictures here, named after the stand-in they replace: opening-1.webp, lost-2.png, memory-3.jpg, portrait-reaper.png ...
+The build puts them into the game file. A name without a picture keeps its drawn stand-in. All names: `NAMES` in ../pictures.js.
+Pictures hold no words; the game writes the text on top.

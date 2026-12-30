@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { buildGame } from '../tools/build.mjs';
+import { data } from '../src/data/index.js';
 
 let browser;
 let gameUrl;
@@ -1633,7 +1634,7 @@ test('Retry brings back the gems and slots as they were when the battle began', 
   await page.close();
 });
 
-test('the test tool is off at first, and unlocks all 14 abilities', async () => {
+test('the test tool is off at first, and unlocks all abilities', async () => {
   const { page, errors } = await openPage(gameUrl);
   await page.click('#start');
   assert.equal(await page.getAttribute('#unlock', 'aria-checked'), 'false');
@@ -1642,7 +1643,7 @@ test('the test tool is off at first, and unlocks all 14 abilities', async () => 
   await page.click('#fight');
   await ready(page);
   const ids = await page.evaluate(() => [...new Set(projectT.battle.units.flatMap((u) => u.abilities.filter((a) => a.needs).map((a) => a.id)))]);
-  assert.equal(ids.length, 14);
+  assert.equal(ids.length, Object.values(data.abilities).filter((a) => a.needs).length);
   assert.deepEqual(errors, []);
   await page.close();
   const release = await openPage(pathToFileURL(await buildGame('release')).href);
@@ -1698,8 +1699,9 @@ test('second hand: opens by click and key, shows shape, range, strength and cost
       if (at.last) break;
       await page.keyboard.press('ArrowRight');
     }
-    assert.equal(seen.length, 7, `${width}: ${seen}`);
-    await page.keyboard.press('1');
+    assert.equal(seen.length, await page.evaluate(() => projectT.battle.active.abilities.filter((a) => a.kind === 'magic').length), `${width}: ${seen}`);
+    // The first card on this page that can be used now: nobody is hurt, so healing cannot.
+    await page.keyboard.press(String(1 + await page.evaluate(() => [...document.querySelectorAll('#actions button:not(.back,.turn)')].findIndex((b) => b.getAttribute('aria-disabled') !== 'true'))));
     await still(page);
     assert.equal(await modeOf(page), 'aim');
     await page.keyboard.press('Escape');
