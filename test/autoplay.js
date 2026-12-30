@@ -45,7 +45,7 @@ export function playBattle(where, party, seed, policy, { rulebook = data, watch 
 }
 
 // A careful player spreads out against area attacks, keeps weak characters back, and heals before it is too late.
-const CARE = { crowd: Number(process.env.CROWD ?? 14), near: Number(process.env.NEAR ?? 10), heal: Number(process.env.HEALW ?? 1.6) };
+const CARE = { crowd: 30, near: 10, heal: 1.6 };
 function planCarefulTurn(battle) {
   const unit = battle.active;
   const friends = battle.alive('hero').filter((u) => u !== unit);

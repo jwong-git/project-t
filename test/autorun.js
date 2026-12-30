@@ -1,4 +1,4 @@
-// Plays whole runs with no screen: road, shop, forge, camp, events and battles. Shared by the tests and tools/runsim.mjs.
+// Plays whole runs with no screen: road, shop, forge, camp, events and battles. shared by the tests and tools/tune.sh.
 // 'beginner': picks roads at random and spends coins without a plan. 'smart': plans the road and saves coins for what helps.
 import { data } from '../src/data/index.js';
 import { fitHero } from '../src/engine/gems.js';
