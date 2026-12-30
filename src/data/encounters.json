@@ -1,8 +1,8 @@
 {
   "grow": {
-    "1": { "battle": { "HP": 15, "ATK": -5 }, "elite": { "HP": 20 }, "boss": { "minions": { "HP": 20 } } },
-    "2": { "battle": { "HP": 60, "ATK": 25, "MAG": 25 }, "elite": { "HP": 65, "ATK": 30, "MAG": 30 }, "boss": { "HP": 10, "ATK": 25, "MAG": 25, "minions": { "HP": 60, "ATK": 25, "MAG": 25 } } },
-    "3": { "battle": { "HP": 110, "ATK": 55, "MAG": 55, "DEF": 10, "RES": 10 }, "elite": { "HP": 120, "ATK": 60, "MAG": 60, "DEF": 10, "RES": 10 }, "boss": { "HP": 45, "ATK": 50, "MAG": 50, "DEF": 10, "RES": 10, "minions": { "HP": 110, "ATK": 50, "MAG": 50 } } }
+    "1": { "battle": { "HP": 15, "ATK": -5 }, "elite": { "HP": 20 }, "boss": { "HP": 10, "ATK": 20, "MAG": 20, "minions": { "HP": 20 } } },
+    "2": { "battle": { "HP": 52, "ATK": 21, "MAG": 21 }, "elite": { "HP": 62, "ATK": 30, "MAG": 30 }, "boss": { "HP": 13, "ATK": 23, "MAG": 23, "minions": { "HP": 60, "ATK": 25, "MAG": 25 } } },
+    "3": { "battle": { "HP": 95, "ATK": 46, "MAG": 46, "DEF": 10, "RES": 10 }, "elite": { "HP": 95, "ATK": 44, "MAG": 44, "DEF": 10, "RES": 10 }, "boss": { "HP": 22, "ATK": 26, "MAG": 26, "DEF": 10, "RES": 10, "minions": { "HP": 80, "ATK": 35, "MAG": 35 } } }
   },
   "arenas": {
     "toybox": {
