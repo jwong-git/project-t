@@ -35,7 +35,7 @@ function el(tag, className, text) {
   return node;
 }
 
-const QUEUE = 8; // how many turns after this one the turn order shows
+const QUEUE = 8; // the most rows in the turn order: one for each unit
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 function svg(tag, attributes) {
@@ -73,7 +73,6 @@ export class Hud {
     $('battle').textContent = `${battle.index + 1}/${total}`;
     $('battle').title = `Battle ${battle.index + 1} of ${total}`;
     $('battle').setAttribute('aria-label', $('battle').title);
-    this.turnsTaken = battle.units.map(() => 0);
     this.rows = new Map();
     $('queue').replaceChildren();
     $('cards').replaceChildren(...battle.units.filter((u) => u.side === 'hero').map((u) => this.#card(u)));
@@ -104,7 +103,7 @@ export class Hud {
     else {
       const low = cards + 22 + (narrow ? 26 : 0) + (this.zoom ? 0 : 84);
       const row = Math.max(32, Math.min(42, h * 0.054)) + 5;
-      safe = { x: 14, y: 14, w: w - 28, h: h - 14 - low, left: { to: left, below: 10 + (QUEUE + 1) * row + 14 } };
+      safe = { x: 14, y: 14, w: w - 28, h: h - 14 - low, left: { to: left, below: 10 + QUEUE * row + 14 } };
     }
     safe.h = Math.max(80, safe.h);
     // In close-up: the free part above the party. The cards get a size that fits, so none can leave the screen.
@@ -116,7 +115,7 @@ export class Hud {
     // under the feet. Where the cards do not fit beside the turn order, all four lie below the character, as on a phone.
     const gap = 80; // from the middle of the character to the cards
     const free = w / 2 - left - gap - 5; // between the turn order and the inner card
-    const split = Math.min(146, free / 2.06, H / 2.6);
+    const split = Math.min(146, free / 2.12, H / 2.6);
     const stack = phone || split < 88;
     const cw = stack ? Math.min(phone ? 92 : 108, (room - 20) / 4) : split;
     document.body.classList.toggle('slim', !phone && cw < 126); // small cards need smaller signs
@@ -313,7 +312,6 @@ export class Hud {
     const s = this.shown;
     if (e.type === 'turn') {
       s[e.id].mp = e.mp;
-      this.turnsTaken[e.id]++;
     }
     if (e.type === 'cast') {
       s[e.id].mp = e.mp;
@@ -384,30 +382,22 @@ export class Hud {
     const { battle } = this;
     const list = $('queue');
     const before = new Map([...this.rows].map(([key, item]) => [key, item.getBoundingClientRect()]));
-    const seen = {};
     const rows = new Map();
-    // A row belongs to one turn of one unit, so it can glide when that turn changes place.
+    // One row for each unit, so it can glide when its turn changes place.
     const add = (u, label, cls) => {
-      seen[u.id] = (seen[u.id] ?? (u.id === battle.activeId ? -1 : 0)) + 1;
-      const key = `${u.id}:${this.turnsTaken[u.id] + seen[u.id]}`;
-      const item = this.rows.get(key) || this.#queueRow(u);
+      const item = this.rows.get(u.id) || this.#queueRow(u);
       item.className = `${u.side} ${cls}`;
       item.querySelector('span').textContent = label;
-      rows.set(key, item);
+      rows.set(u.id, item);
     };
-    add(battle.active, 'Now', 'now');
-    let marked = false;
-    const count = this.phone ? QUEUE - 1 : QUEUE;
-    for (const t of battle.forecast(percent ?? 100, 24, shifts).filter((t) => percent !== null || t.id !== battle.activeId).slice(0, count)) {
-      const mine = t.id === battle.activeId && !marked;
-      if (mine) marked = true;
-      const moved = shifts.has(t.id) && !seen[t.id] ? (shifts.get(t.id) < battle.units[t.id].counter ? 'sooner' : 'later') : '';
-      add(battle.units[t.id], `+${Math.round(t.ticks)}`, mine ? 'mine' : moved);
-    }
-    // A slow action can land beyond the list; show it at the end.
-    if (percent !== null && !marked && battle.active.hp > 0) {
-      rows.delete([...rows.keys()].at(-1));
-      add(battle.active, this.#ticks(battle.active, percent), 'mine');
+    // While an action is chosen, the character in turn moves from the top to the place its next turn would have.
+    const chosen = percent !== null && battle.active.side === 'hero' && battle.active.hp > 0;
+    if (!chosen) add(battle.active, 'Now', 'now');
+    for (const t of battle.forecast(percent ?? 100, 60, shifts)) {
+      if (rows.has(t.id)) continue;
+      const unit = battle.units[t.id];
+      const moved = shifts.has(t.id) ? (shifts.get(t.id) < unit.counter ? 'sooner' : 'later') : '';
+      add(unit, `+${Math.round(t.ticks)}`, unit === battle.active ? 'mine' : moved);
     }
     list.replaceChildren(...rows.values());
     this.rows = rows;
@@ -546,7 +536,7 @@ export class Hud {
       else put(b, from + i * step, top + 58 + k * k * 12, cw, ch);
       b.style.setProperty('--turn', phone ? '0deg' : `${(k * Math.min(5, list.length)).toFixed(2)}deg`);
       b.style.setProperty('--cw', `${cw}px`);
-      b.innerHTML = `<span class="in"><span class="art">${artHtml(a.id)}</span><span class="big">${a.name}</span>${this.#facts(entry)}${this.#costTag(a)}${phone ? '' : `<span class="k" aria-hidden="true">${i + 1}</span>`}</span>`;
+      b.innerHTML = `<span class="in"><span class="art">${artHtml(a.id)}</span><span class="big">${a.name}</span>${this.#facts(entry)}${this.#costTag(a)}</span>`;
       return b;
     });
     const turn = (step, text, x) => {
@@ -637,13 +627,13 @@ export class Hud {
       const a = entry.ability;
       const h = cw * 1.4;
       const n = i - 1.5;
-      const left = stack ? hand.x + (i * (hand.w - cw)) / 3 : i < 2 ? near.x - gap - cw - (1 - i) * cw * 0.98 : near.x + gap + (i - 2) * cw * 0.98;
+      const left = stack ? hand.x + (i * (hand.w - cw)) / 3 : i < 2 ? near.x - gap - cw - (1 - i) * cw * 1.05 : near.x + gap + (i - 2) * cw * 1.05;
       put(left, (stack ? bottom - 54 - h - 6 : near.y - h / 2) + n * n * (stack ? 2 : 6), cw, h);
-      b.style.setProperty('--turn', `${n * (stack ? 2.5 : 5)}deg`);
+      b.style.setProperty('--turn', `${n * 2.5}deg`);
       b.style.setProperty('--cw', `${cw}px`);
       const facts = a ? this.#facts(entry) : `<span class="facts more">${entry.deck.length} cards</span>`;
       b.innerHTML = `<span class="in"><span class="art">${signHtml(a ? signOf(a) : entry.kind)}</span><span class="big">${entry.title}</span>
-        ${facts}${a ? this.#costTag(a) : ''}${key}</span>`;
+        ${facts}${a ? this.#costTag(a) : ''}</span>`;
       b.classList.toggle('pile', !a);
       return b;
     }

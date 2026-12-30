@@ -2,6 +2,7 @@
   "elements": { "P": "Power", "S": "Sorcery", "G": "Guard", "T": "Time", "L": "Limit" },
   "slots": 3,
   "maxLevel": 3,
+  "maxLines": 6,
   "stats": ["HP", "MP", "ATK", "MAG", "DEF", "RES", "SPD", "MOV"],
   "percentByLevel": [[2, 4], [4, 7], [7, 11]],
   "flatPerPercent": { "HP": 5, "MP": 0.6, "ATK": 1, "MAG": 0.8, "DEF": 0.9, "RES": 0.8 },

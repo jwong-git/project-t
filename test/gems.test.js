@@ -103,10 +103,34 @@ test('gems: 6 of level I at the start, then 6 with two of level II, and a pair m
   assert.equal(party.bag.length, 18);
   assert.equal(new Set(party.bag.map((g) => g.id)).size, 18);
   const pair = party.bag.flatMap((a) => party.bag.filter((b) => canCombine(data, a, b)).map((b) => [a, b]))[0];
-  const made = combine(data, party, pair[0].id, pair[1].id, rng);
+  const made = combine(data, party, pair[0].id, pair[1].id);
   assert.deepEqual([made.el, made.level, party.bag.length], [pair[0].el, pair[0].level + 1, 17]);
   const [three, other] = [{ ...gem('P', 3), id: 90 }, { ...gem('P', 3), id: 91 }];
   assert.ok(!canCombine(data, three, other) && !canCombine(data, gem('P', 1), gem('S', 1)) && !canCombine(data, three, three));
+});
+
+test('gems: a combined gem keeps the stats of both, in at most 6 lines, and never gives less than the two did', () => {
+  const party = createParty(data);
+  party.bag = [{ ...gem('P', 1, ['ATK', 4], ['HP', 3, true]), id: 1 }, { ...gem('P', 1, ['ATK', 5], ['HP', 12]), id: 2 }];
+  assert.deepEqual(combine(data, party, 1, 2).stats, [{ stat: 'ATK', v: 9, percent: false }, { stat: 'HP', v: 3, percent: true }, { stat: 'HP', v: 12, percent: false }]);
+  const rng = createRng(8);
+  let most = 0;
+  for (let i = 0; i < 3000; i++) {
+    const el = rng.pick(['P', 'L']);
+    const four = [1, 2, 3, 4].map((id) => ({ ...makeGem(data, el, 1, rng), id }));
+    const bag = { bag: [...four], nextGem: 10 };
+    const two = [combine(data, bag, 1, 2), combine(data, bag, 3, 4)];
+    const top = combine(data, bag, two[0].id, two[1].id);
+    most = Math.max(most, top.stats.length);
+    assert.ok(top.level === 3 && top.stats.length <= 6);
+    for (const stat of data.gems.stats) {
+      for (const percent of [true, false]) {
+        const sum = (list) => list.flatMap((g) => g.stats).filter((l) => l.stat === stat && l.percent === percent).reduce((s, l) => s + l.v, 0);
+        assert.ok(sum([top]) >= sum(four) - 1e-9, 'no stat is lower than in the four gems together');
+      }
+    }
+  }
+  assert.equal(most, 6);
 });
 
 test('gems: placing swaps with the bag and loses nothing', () => {
