@@ -20,7 +20,9 @@ export async function enter(page) {
 // Ends all story scenes that are open or about to open.
 export async function skipStory(page) {
   for (let quiet = 0; quiet < 3; ) {
-    if (await page.locator('.story').count()) {
+    // On the map the pieces walk to a stop before its story begins.
+    if (await page.evaluate(() => Boolean(globalThis.projectT?.flow.screens.walking))) quiet = 0;
+    else if (await page.locator('.story').count()) {
       quiet = 0;
       if (await page.locator('.st-choices button').count()) return;
       await page.keyboard.press('Escape');

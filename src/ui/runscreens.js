@@ -193,9 +193,9 @@ export class RunScreens {
     return {
       cls: 'menu',
       html: `${this.#scene(menu.picture)}<div class="calm"></div><nav class="side" aria-label="Main menu"><h1 class="logo">Project T</h1>
-        ${run ? button('continue', `Continue<small>Stage ${run.state.stage}, stop ${run.state.road.length + (run.state.stop ? 0 : 1)}</small>`) : button('new', menu.button)}
-        ${words([['tree', 'Skill tree', 'tree', progress.points ? s(progress.points, 'point') : ''], ['ask', 'Comics', 'book', '', 'data-ask="comics"'], ['settings', 'Settings', 'gear'], run && ['ask', 'New run', 'event', '', 'data-ask="fresh"'], menu.restart && ['ask', menu.restart.button, 'wait', '', 'data-ask="restart"']])}</nav>
-        <div class="page says"><p>${menu.line}</p></div><p class="fine">${works ? 'Saved on this device only' : 'This browser does not allow saving. Your run is lost when you close the page.'} <span>${__VERSION__}</span></p>`,
+        ${run ? button('continue', `Continue<small>${run.state.over ? 'You won. See how it ends' : `Stage ${run.state.stage}, stop ${run.state.road.length + (run.state.stop ? 0 : 1)}`}</small>`) : button('new', menu.button)}
+        ${words([['tree', 'Skill tree', 'tree', progress.points ? s(progress.points, 'point') : ''], ['ask', 'Comics', 'book', '', 'data-ask="comics"'], ['settings', 'Settings', 'gear'], run && !run.state.over && ['ask', 'New run', 'event', '', 'data-ask="fresh"'], menu.restart && ['ask', menu.restart.button, 'wait', '', 'data-ask="restart"']])}</nav>
+        <div class="page says"><p>${menu.line}</p></div><p class="fine">${works ? 'Saved on this device only' : 'This browser does not allow saving. Your run is lost when you close the page.'} · <span>${__VERSION__}</span></p>`,
     };
   }
 
@@ -257,7 +257,7 @@ export class RunScreens {
     })).join('');
     const hint = this.note || (cur < 0 ? (choices.length > 1 ? 'Pick where your road starts.' : 'Pick the first space.') : choices.length > 1 ? 'Pick the next space. Your road splits here.' : 'Pick the next space.');
     return {
-      cls: `map ${big ? 'big' : ''}`,
+      cls: `map ${big ? 'long' : ''}`,
       html: `<svg class="board" width="${W}" height="${H}" aria-hidden="true">
         <path d="M${e1[0] + 8} ${e1[1]}L${e2[0] + 26} ${e2[1]}V${e2[1] + 34}H${e1[0] + 20}Z" fill="#1c0f05" opacity=".4"/><path d="M${e1[0]} ${e1[1]}H${e2[0]}V${e2[1] + 18}H${e1[0]}Z" fill="#b8ab8c" stroke="#33210f" stroke-width="2"/>
         ${shape(inset(0), 'fill="#1f4a42" stroke="#33210f" stroke-width="3"')}${shape(inset(0.022), 'fill="none" stroke="#c9a24a" stroke-width="2"')}${shape(inset(0.045), 'fill="#c3b297" stroke="#33210f" stroke-width="2"')}
@@ -319,7 +319,7 @@ export class RunScreens {
     const [a, b] = this.picked.map((id) => party.bag.find((g) => g.id === id));
     const out = combining && a && b ? { el: a.el, level: a.level + 1, greater: a.greater || b.greater, stats: stackStats(data, a, b) } : null;
     const ok = combining ? out && (!fuse || coins >= run.combinePrice) : a && this.line !== null;
-    const slot = (g, k, label) => `<button type="button" class="slot ${g ? 'full' : ''}" data-do="unslot" data-k="${k}" data-focus="unslot ${k}" ${g ? '' : 'disabled'} aria-label="${label}: ${g ? gemLabel(data, g) : 'empty'}">${g ? `${stone(g)}<b>${gemName(data, g)}</b>${lines(g)}` : `<span class="hole"></span><b>${label}</b>`}${g && k === 1 && !fuse ? `<em class="risk ${risk ? 'on' : ''}">${risk ? 'Lost if it breaks' : 'Safe now'}</em>` : ''}</button>`;
+    const slot = (g, k, label) => `<button type="button" class="slot ${g ? 'full' : ''} ${g?.stats.length > 3 ? 'lots' : ''}" data-do="unslot" data-k="${k}" data-focus="unslot ${k}" ${g ? '' : 'disabled'} aria-label="${label}: ${g ? gemLabel(data, g) : 'empty'}">${g ? `${stone(g)}<b>${gemName(data, g)}</b>${lines(g)}` : `<span class="hole"></span><b>${label}</b>`}${g && k === 1 && !fuse ? `<em class="risk ${risk ? 'on' : ''}">${risk ? 'Lost if it breaks' : 'Safe now'}</em>` : ''}</button>`;
     const usable = (g) => !combining || (a && !b ? run.canCombine(a.id, g.id) : party.bag.some((o) => run.canCombine(g.id, o.id)));
     const order = Object.keys(data.gems.elements);
     const bag = party.bag.filter((g) => !this.picked.includes(g.id)).sort((x, y) => order.indexOf(x.el) - order.indexOf(y.el) || y.level - x.level || x.id - y.id);
@@ -328,7 +328,7 @@ export class RunScreens {
       cls: `forge wood ${closed ? 'broken' : ''}`,
       html: `${head(fuse ? 'Combine gems' : 'Forge', fuse ? 'Never breaks' : '')}
         ${fuse ? '' : `<div class="modes" role="group" aria-label="What to do">${[['combine', 'Combine two gems'], ['reforge', 'Reforge one line']].map(([k, t]) => `<button type="button" class="word" data-do="mode" data-k="${k}" data-focus="mode ${k}" aria-pressed="${this.mode === k}">${t}</button>`).join('')}</div>`}
-        <div class="bench">${combining ? `${slot(a, 0, 'First gem')}<div class="between"><span class="plus">+</span>${out && !fuse ? '<button type="button" class="word swap" data-do="swap" data-focus="swap">Swap</button>' : ''}</div>${slot(b, 1, 'Second gem')}<span class="plus">=</span><div class="slot out ${out ? 'full' : ''}">${out ? `${stone(out)}<b>${gemName(data, out)}</b>${lines(out)}` : '<span class="hole"></span><b>New gem</b>'}</div>`
+        <div class="bench ${[a, b, out].some((g) => g?.stats.length > 3) ? 'lots' : ''}">${combining ? `${slot(a, 0, 'First gem')}<div class="between"><span class="plus">+</span>${out && !fuse ? '<button type="button" class="word swap" data-do="swap" data-focus="swap">Swap</button>' : ''}</div>${slot(b, 1, 'Second gem')}<span class="plus">=</span><div class="slot out ${out ? 'full' : ''} ${out?.stats.length > 3 ? 'lots' : ''}">${out ? `${stone(out)}<b>${gemName(data, out)}</b>${lines(out)}` : '<span class="hole"></span><b>New gem</b>'}</div>`
           : `${slot(a, 0, 'Gem')}<div class="pickline">${a ? `<p>Which line do you want to draw again?</p>${a.stats.map((l, i) => `<button type="button" data-do="line" data-line="${i}" data-focus="line ${i}" aria-pressed="${this.line === i}">${lineOf(l)}</button>`).join('')}` : '<p>Pick a gem. Then pick the line you do not like.</p>'}</div>`}</div>
         <div class="anvil">${fuse ? '' : anvil(stop)}<div class="strike"><button type="button" class="go" data-do="${combining ? 'combine' : 'reforge'}" data-focus="strike" ${ok && !closed ? '' : 'disabled'}>${combining ? 'Combine' : 'Reforge'}${fuse ? `<small>${sign('coin')}${run.combinePrice}</small>` : ''}</button>${fuse || closed ? '' : `<p class="chance ${risk ? 'on' : ''}"><b>${risk}%</b> ${risk ? (combining ? 'chance that the anvil breaks and the second gem is lost' : 'chance that the anvil breaks. The gem survives') : 'chance to break. This use is safe'}</p>`}</div></div>
         <div class="tray"><p role="status">${status}</p><div class="bag" role="group" aria-label="Bag">${bag.map((g) => `<button type="button" class="gem ${g.stats.length > 3 ? 'wide' : ''}" data-do="pick" data-id="${g.id}" data-focus="pick ${g.id}" ${closed || !usable(g) ? 'disabled' : ''} aria-label="${gemLabel(data, g)}">${stone(g)}${lines(g)}</button>`).join('')}</div></div>

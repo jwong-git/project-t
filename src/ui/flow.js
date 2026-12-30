@@ -255,6 +255,7 @@ export class Flow {
     };
     if (what === 'new') return this.#new();
     if (what === 'fresh-yes') {
+      if (run.state.over) return; // a won run was paid already, and its ending comes first
       this.save.write({ progress: this.#reward(false, true).now });
       return this.#new();
     }

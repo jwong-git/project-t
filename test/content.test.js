@@ -368,3 +368,51 @@ test('random play with every ability: nobody ends inside anything, and the numbe
   });
   assert.deepEqual(NEW.filter((id) => !used.has(id)), [], 'every new ability was used');
 });
+
+test('the turn order shown before an action is the one that follows it, with every ability in every encounter', () => {
+  const used = new Set();
+  let checked = 0;
+  [...encounterIds(data), ...encounterIds(data), ...encounterIds(data)].forEach((id, n) => {
+    const battle = battleWith(id, n + 11);
+    const rng = createRng(n * 5 + 3);
+    for (let i = 0; i < 60 && !battle.result; i++) {
+      battle.nextTurn();
+      if (battle.result) break;
+      const unit = battle.active;
+      if (unit.side === 'enemy') {
+        runPlan(battle, planTurn(battle));
+        continue;
+      }
+      Object.assign(unit, { mp: unit.stats.MP, ult: 100, hp: unit.stats.HP });
+      battle.cp = 5;
+      const allowed = unit.abilities.filter((a) => !battle.blockedReason(unit, a)).sort((a, b) => used.has(a.id) - used.has(b.id) || rng.next() - 0.5);
+      let done = false;
+      for (const a of allowed) {
+        const options = a.shape === 'spot' ? Array.from({ length: 12 }, () => ({ x: unit.x + rng.range(-3, 3), y: unit.y + rng.range(-3, 3) })) : battle.candidates(unit, a).map((u) => battle.aimPoint(unit, a, u)).filter(Boolean);
+        for (const point of options) {
+          const aim = aimAt(a, unit, point);
+          if (!battle.canUse(unit, a, aim)) continue;
+          const shown = battle.forecast(battle.delayOf(a), 40, battle.shiftsOf(a, battle.targets(unit, a, aim)));
+          if (!battle.act(a.id, point)) continue;
+          if (battle.result) return;
+          // Whoever fell is gone from the list; everyone else stands where it said.
+          for (const u of battle.alive()) assert.ok(Math.abs(shown.find((t) => t.id === u.id).ticks - u.counter) < 1e-6, `${id}, ${a.id}, ${u.name}`);
+          used.add(a.id);
+          checked++;
+          done = true;
+          break;
+        }
+        if (done) break;
+      }
+      if (!done) {
+        const shown = battle.forecast(battle.waitPercent(), 1);
+        battle.wait();
+        assert.equal(battle.forecast(0, 1).length, shown.length);
+      }
+      if (i % 11 === 0 && battle.units[3].hp > 0 && battle.active.id !== 3) battle.units[3].hp = 0; // for Second chance
+    }
+  });
+  const all = new Set(Object.values(data.units).filter((u) => u.side === 'hero').flatMap((u) => u.abilities).concat(NEW));
+  assert.deepEqual([...all].filter((id) => data.abilities[id] && !used.has(id)), []);
+  assert.ok(checked > 400, `${checked}`);
+});

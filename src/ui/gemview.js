@@ -5,7 +5,7 @@ export const SIGN = { P: 'ATK', S: 'MAG', G: 'DEF', T: 'wait', L: 'ult' };
 export const LEVEL = ['', 'I', 'II', 'III'];
 export const signed = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v)}`;
 export const lineOf = (s) => `${signed(s.v)}${s.percent ? '%' : ''} ${s.stat}`;
-export const gemName = (data, gem) => `${gem.greater ? 'Greater ' : ''}${data.gems.elements[gem.el]} ${LEVEL[gem.level]}`;
+export const gemName = (data, gem) => `${gem.greater ? 'Greater ' : ''}${data.gems.elements[gem.el]}\u00a0${LEVEL[gem.level]}`;
 export const gemLabel = (data, gem) => `${gemName(data, gem)}, ${gem.stats.map(lineOf).join(', ')}`;
 
 export const gemHtml = (gem) => `<svg class="stone ${gem.el}" viewBox="0 0 52 56" aria-hidden="true"><path d="M26 2L49 15V41L26 54L3 41V15Z"/><path class="dark" d="M26 2L49 15V41L26 54Z"/></svg>

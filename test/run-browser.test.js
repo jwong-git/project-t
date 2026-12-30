@@ -63,6 +63,8 @@ for (const touch of [false, true]) test(`a whole run by ${touch ? 'touch on a ph
   let battle = 0;
   for (let step = 0; step < 900; step++) {
     await skipStory(page);
+    await page.waitForFunction(() => !projectT.flow.screens.walking);
+    await skipStory(page);
     const now = await screen(page);
     if (now === 'story') { // an event asks for a choice
       seen.choice = (seen.choice ?? 0) + 1;
@@ -143,7 +145,7 @@ test('with the keyboard alone: new run, a battle, a defeat, and what the run gav
   await skipStory(page);
   assert.equal(await screen(page), 'end');
   assert.match(await page.textContent('#run'), /Run over.*Least for a run.*EXP\s*15.*\+1 skill point.*Next upgrade.*Milestone, 10 more upgrades/s);
-  assert.equal(await page.locator('text=Retry').count(), 0);
+  assert.doesNotMatch(await page.textContent('#run'), /Retry/);
   await page.keyboard.press('Enter');
   assert.equal(await screen(page), 'tree');
   await page.focus('[data-do="tree-back"]');
@@ -438,6 +440,9 @@ test('an ending is chosen once: opening the page again plays the same one, and p
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('project-t')).run?.ending);
   const { id } = (await saved(page)).run.ending;
   await page.reload();
+  // The run is over and paid, so it cannot be thrown away for a new one that would pay it again.
+  assert.match(await page.textContent('[data-do="continue"]'), /See how it ends/);
+  assert.equal(await page.locator('[data-ask="fresh"]').count(), 0);
   await page.click('[data-do="continue"]');
   await skipStory(page);
   assert.equal(await page.locator('.st-choices button').count(), 0, 'no second choice');

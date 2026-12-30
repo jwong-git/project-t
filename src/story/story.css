@@ -1,5 +1,5 @@
 /* The story: a layer over the whole game. Its classes starts with st-, so nothing else on the screen changes. */
-.story{position:fixed;inset:0;z-index:2000;overflow:hidden;cursor:pointer;color:var(--ink);font:700 17px/1.35 Nunito,system-ui,sans-serif;background:#1c0f0599}
+.story{position:fixed;inset:0;z-index:2000;overflow:hidden;cursor:pointer;color:var(--ink);font:700 17px/1.35 Nunito,system-ui,sans-serif;background:linear-gradient(180deg,#1c0f05e6,#1c0f0599 24%,#1c0f0599 62%,#1c0f05f7 84%)}
 .story:focus{outline:0}.story :is(p,h1,figure){margin:0;padding:0}.story svg{display:block}
 .st-view{position:absolute;inset:0}.st-read{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .st-full{background:#150c06}
