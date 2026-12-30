@@ -12,9 +12,9 @@
     },
     "heroes": [[4,4.4],[4.2,7],[2.2,3.4],[1.8,8.2]],
     "enemies": [
-      { "unit": "grunt", "at": [15.6,3] },
-      { "unit": "grunt", "at": [15.4,7.4] },
-      { "unit": "shooter", "at": [18.2,5.4] }
+      { "unit": "grunt", "at": [15.6,3], "grow": { "HP": 25, "ATK": -5 } },
+      { "unit": "grunt", "at": [15.4,7.4], "grow": { "HP": 25, "ATK": -5 } },
+      { "unit": "shooter", "at": [18.2,5.4], "grow": { "HP": 25, "ATK": -5 } }
     ]
   },
   {
@@ -31,9 +31,9 @@
     "heroes": [[4,5],[4.2,8],[2.2,4],[1.8,9.6]],
     "enemies": [
       { "unit": "brute", "at": [14.6,5.8] },
-      { "unit": "grunt", "at": [15.4,4] },
-      { "unit": "grunt", "at": [17,7.6] },
-      { "unit": "shooter", "at": [19.2,5.4] }
+      { "unit": "grunt", "at": [15.4,4], "grow": { "HP": 50, "ATK": 5 } },
+      { "unit": "grunt", "at": [17,7.6], "grow": { "HP": 50, "ATK": 5 } },
+      { "unit": "shooter", "at": [19.2,5.4], "grow": { "HP": 50, "ATK": 5 } }
     ]
   },
   {
@@ -51,8 +51,8 @@
     "heroes": [[4.6,5.6],[4.8,8.2],[2.4,5],[2.2,9]],
     "enemies": [
       { "unit": "boss", "at": [16.4,7] },
-      { "unit": "grunt", "at": [14.4,5.4] },
-      { "unit": "shooter", "at": [19,9.4] }
+      { "unit": "grunt", "at": [14.4,5.4], "grow": { "HP": 30, "ATK": -5 } },
+      { "unit": "shooter", "at": [19,9.4], "grow": { "HP": 30, "ATK": -5 } }
     ]
   }
 ]
