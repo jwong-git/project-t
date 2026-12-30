@@ -31,10 +31,11 @@ test('data: heroes cover every action, all four shapes, and the delay rules', ()
     assert.deepEqual(kinds, ['attack', 'magic', 'skill', 'ult']);
   }
   assert.deepEqual([...new Set(used.map((a) => a.shape))].sort(), ['circle', 'fan', 'line', 'single']);
-  for (const a of Object.values(data.abilities)) {
+  const enemyOnly = new Set(Object.values(data.units).filter((u) => u.side === 'enemy').flatMap((u) => u.abilities));
+  for (const [id, a] of Object.entries(data.abilities)) {
     if (a.kind === 'attack') assert.equal(a.delay, 100);
     if (a.kind === 'ult') assert.equal(a.delay, 160);
-    if (a.kind === 'magic') assert.ok(a.mp > 0);
+    if (a.kind === 'magic' && !enemyOnly.has(id)) assert.ok(a.mp > 0); // enemies pay nothing
     if (a.kind === 'skill' && a.cp !== undefined) assert.ok(a.cp >= 1 && a.cp <= 5);
     if (a.shape === 'fan') assert.ok(a.angle >= 60 && a.angle <= 90);
   }

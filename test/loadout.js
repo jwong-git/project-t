@@ -17,6 +17,10 @@ const WORTH = {
   blast_wave: { melee: 5, tank: 5, shouta: 8, nana: 9 },
   slow_field: { melee: 7, tank: 9, shouta: 9, nana: 8 },
   stagger: { melee: 13 }, drag_in: { tank: 9 }, field_kit: { shouta: 12 }, arc_bolt: { nana: 14 },
+  star_fall: { melee: 5, tank: 5, shouta: 12 }, mend_circle: { melee: 7, tank: 12, shouta: 14, nana: 9 },
+  standstill: { melee: 9, tank: 10, shouta: 13, nana: 12 }, nova: { melee: 7, tank: 7, shouta: 20, nana: 22 },
+  riposte: { melee: 9 }, dash_cut: { melee: 14 }, swap: { shouta: 4 }, jolt: { shouta: 13 }, second_chance: { shouta: 12 },
+  overload: { nana: 9 }, blink: { nana: 4 }, time_bomb: { nana: 15 }, taunt: { tank: 9 }, raise_wall: { tank: 6 }, guardian_light: { tank: 18 },
   thousand_cuts: { melee: 45 }, rewind: { shouta: 45 }, falling_sky: { nana: 45 }, fortress: { tank: 40 },
 };
 

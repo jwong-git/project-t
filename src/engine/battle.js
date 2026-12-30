@@ -195,12 +195,6 @@ export class Battle {
     return out;
   }
 
-  // The sand timer: how many turns are left with MP for everyone and new bubbles. Below 0: it is empty.
-  // Infinity: this battle has none, or it is switched off in rules.json.
-  get sandLeft() {
-    return this.rules.sand?.on && this.def.sand ? this.def.sand - this.turns : Infinity;
-  }
-
   // Moves time on to the next unit and starts its turn.
   // A time bomb can go off before that, and even end the battle: then no turn starts.
   nextTurn() {
@@ -223,10 +217,9 @@ export class Battle {
     this.turns++;
     unit.moveLeft = unit.stats.MOV;
     unit.moved = false;
-    if (unit.side === 'hero' && this.sandLeft >= 0) unit.mp = Math.min(unit.stats.MP, unit.mp + this.rules.mpPerTurn);
+    if (unit.side === 'hero') unit.mp = Math.min(unit.stats.MP, unit.mp + this.rules.mpPerTurn);
     unit.riposte = false;
     events.push({ type: 'turn', id: unit.id, mp: unit.mp });
-    if (this.sandLeft === this.rules.sand?.warn || this.sandLeft === -1) events.push({ type: 'sand', left: Math.max(0, this.sandLeft) });
     if (unit.stats.writesRules) this.#writeRule(events);
     if (unit.stats.shuffles) this.#shuffleBoard(unit, events);
     return events;
@@ -748,7 +741,7 @@ export class Battle {
 
   #addBubble(near, events) {
     const { bubbles, roundTicks } = this.rules;
-    if (this.bubbles.length >= bubbles.max || this.sandLeft < 0) return;
+    if (this.bubbles.length >= bubbles.max) return;
     const { bounds } = this.world;
     for (let tries = 0; tries < 40; tries++) {
       let x;
